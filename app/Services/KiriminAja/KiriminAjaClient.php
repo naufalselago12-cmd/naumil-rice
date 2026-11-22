@@ -111,16 +111,55 @@ class KiriminAjaClient
 
     protected function extractMessage(array $body): ?string
     {
+        $base = null;
         foreach (['text', 'message', 'statusMessage', 'error'] as $key) {
             if (!empty($body[$key]) && is_string($body[$key])) {
-                return $body[$key];
+                $base = trim($body[$key]);
+                break;
             }
         }
+
+        $details = [];
         if (!empty($body['errors']) && is_array($body['errors'])) {
-            $first = reset($body['errors']);
-            return is_array($first) ? (string) reset($first) : (string) $first;
+            $details = $this->flattenErrorMessages($body['errors']);
         }
-        return null;
+
+        if ($base !== null && !empty($details)) {
+            $joined = implode('; ', array_unique($details));
+            return str_contains($base, $joined) ? $base : "{$base}: {$joined}";
+        }
+
+        if (!empty($details)) {
+            return implode('; ', array_unique($details));
+        }
+
+        return $base;
+    }
+
+    /**
+     * Ekstrak pesan validasi bersarang dari struktur `errors` KiriminAja
+     * (termasuk `errors.field`, `errors.field[]`, dan `errors.packages[].errors[]`).
+     *
+     * @return array<int,string>
+     */
+    protected function flattenErrorMessages(array $errors): array
+    {
+        $messages = [];
+        foreach ($errors as $key => $value) {
+            // Abaikan field metadata seperti order_id di dalam errors.packages[]
+            if ($key === 'order_id') {
+                continue;
+            }
+            if (is_string($value)) {
+                $trimmed = trim($value);
+                if ($trimmed !== '') {
+                    $messages[] = $trimmed;
+                }
+            } elseif (is_array($value)) {
+                $messages = array_merge($messages, $this->flattenErrorMessages($value));
+            }
+        }
+        return $messages;
     }
 
     protected function cacheKey(string ...$parts): string

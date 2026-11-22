@@ -59,7 +59,11 @@ return [
 
     'platform_name' => env('KIRIMINAJA_PLATFORM_NAME', 'naumil'),
 
-    // Metode bayar ke KiriminAja saat membuat pickup (cash = QRIS/bayar via dashboard, credit = KA Credit).
+    // Prefix Order ID yang didaftarkan di Dashboard KiriminAja (Pengaturan > Integrasi Aplikasi > Detail).
+    // Jika diisi (mis. "NAUM"), order_id yang dikirim ke KiriminAja otomatis berformat "{PREFIX}-{digits}".
+    'order_prefix' => env('KIRIMINAJA_ORDER_PREFIX'),
+
+    // Metode bayar ke KiriminAja saat membuat pickup (qris = QRIS/bayar via dashboard, credit = KA Credit).
     'payment_method' => env('KIRIMINAJA_PAYMENT_METHOD', 'credit'),
     'pin' => env('KIRIMINAJA_PIN'),
 

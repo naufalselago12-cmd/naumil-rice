@@ -91,7 +91,7 @@ class KiriminAjaDeliveryModuleTest extends TestCase
     protected function makeStoreAdmin(Store $store): User
     {
         return User::factory()->create([
-            'role' => 'admin',
+            'role' => User::ROLE_STORE_ADMIN,
             'store_id' => $store->id,
             'email' => 'admin-' . uniqid() . '@naumil.test',
         ]);
@@ -643,5 +643,213 @@ class KiriminAjaDeliveryModuleTest extends TestCase
         $order->refresh();
         $this->assertSame(ShippingService::STATUS_DELIVERED, $order->shipping_status);
         $this->assertSame(Order::STATUS_READY, $order->status);
+    }
+
+    public function test_instant_grab_normalization_fallback_address_note_item_description_and_order_prefix(): void
+    {
+        config([
+            'kiriminaja.default_instant_couriers' => ['gosend', 'grab_express', 'borzo'],
+            'kiriminaja.order_prefix' => 'NAUM',
+            'kiriminaja.payment_method' => 'cash', // v6.2 harus otomatis menormalkan ke qris & tidak kirim pin
+            'kiriminaja.pin' => '123456',
+        ]);
+
+        $capturedPayload = null;
+        $this->fakeStandardKiriminAjaAndGeo([
+            'https://tdev.kiriminaja.com/api/mitra/couriers' => Http::response([
+                'status' => true,
+                'datas' => [
+                    ['code' => 'grab_express', 'name' => 'Grab Express', 'type' => 'instant'],
+                    ['code' => 'gosend', 'name' => 'GoSend', 'type' => 'instant'],
+                ],
+            ], 200),
+            'https://tdev.kiriminaja.com/api/mitra/v4/instant/pricing' => Http::response([
+                'status' => true,
+                'result' => [
+                    [
+                        // KiriminAja v4/instant/pricing mengembalikan "grab", bukan "grab_express"
+                        'name' => 'grab',
+                        'costs' => [
+                            [
+                                'service_type' => 'instant',
+                                'estimation' => '30 minutes',
+                                'price' => ['shipping_costs' => 10000],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://tdev.kiriminaja.com/api/mitra/v6.2/instant/request_pickup' => function ($req) use (&$capturedPayload) {
+                $capturedPayload = $req->data();
+                $orderId = $capturedPayload['packages'][0]['order_id'] ?? 'NAUM-TEST';
+                return Http::response([
+                    'status' => true,
+                    'text' => 'Success',
+                    'pickup_number' => 'PK-INSTANT-1',
+                    'details' => [
+                        ['order_id' => $orderId, 'awb' => 'GRAB-AWB-01', 'service' => 'grab_express', 'service_type' => 'instant'],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $store = $this->makeStore([
+            'ka_address_note' => null, // sengaja kosong seperti toko Cempaka Putih
+            'delivery_couriers' => ['grab_express', 'gosend'],
+        ]);
+        $admin = $this->makeStoreAdmin($store);
+        $client = Client::create([
+            'name' => 'lagi tes',
+            'email' => 'oke@oke.com',
+            'whatsapp' => '0812454545',
+            'address' => 'Jl rawa tengah rt 03 rw 06',
+        ]);
+
+        // 1. Quote instant harus menormalkan "grab" -> "grab_express" dan tetap cocok saat client mengirim "grab"
+        $shipping = app(ShippingService::class);
+        $quote = $shipping->quote($store, [
+            'district_id' => 2097,
+            'subdistrict_id' => 17605,
+            'latitude' => -6.1752125,
+            'longitude' => 106.8568808,
+            'address' => 'Jl rawa tengah rt 03 rw 06',
+        ], 1, 3000);
+        $this->assertSame('grab_express', $quote['options'][0]['courier']);
+        $this->assertNotNull($shipping->findOption($quote['options'], 'instant', 'grab', 'instant'));
+
+        // 2. Order lama di DB dengan shipping_courier = 'grab' dan address_note kosong harus berhasil di-pickup
+        $order = Order::create([
+            'order_number' => 'NR-PO-261121-W3DS',
+            'store_id' => $store->id,
+            'client_id' => $client->id,
+            'status' => Order::STATUS_CONFIRMED,
+            'payment_method' => 'QRIS Statik',
+            'payment_status' => 'paid',
+            'subtotal' => 3000,
+            'discount_amount' => 0,
+            'shipping_cost' => 10000,
+            'total_amount' => 13000,
+            'fulfillment_type' => Order::FULFILLMENT_DELIVERY,
+            'shipping_type' => 'instant',
+            'shipping_courier' => 'grab',
+            'shipping_service_name' => 'Grab Instant',
+            'shipping_service_type' => 'instant',
+            'shipping_status' => ShippingService::STATUS_WAITING,
+            'shipping_address' => [
+                'recipient_name' => 'lagi tes',
+                'phone' => '0812454545',
+                'province_id' => 6,
+                'province_name' => 'DKI Jakarta',
+                'city_id' => 152,
+                'city_name' => 'Jakarta Pusat',
+                'district_id' => 2097,
+                'district_name' => 'Johar Baru',
+                'subdistrict_id' => 17605,
+                'subdistrict_name' => 'Galur',
+                'postal_code' => '10540',
+                'address' => 'Jl rawa tengah rt 03 rw 06',
+                'address_note' => '',
+                'latitude' => -6.1752125,
+                'longitude' => 106.8568808,
+            ],
+        ]);
+        $menu = $this->makeMenu($store, 3000);
+        $order->items()->create([
+            'menu_id' => $menu->id,
+            'menu_name' => 'Bakwan Jagung',
+            'price' => 3000,
+            'quantity' => 1,
+            'subtotal' => 3000,
+        ]);
+
+        $this->actingAs($admin)
+            ->post("/{$store->slug}/backend/orders/{$order->id}/book-shipping")
+            ->assertSessionHas('success');
+
+        $this->assertNotNull($capturedPayload);
+        $this->assertNotEmpty($capturedPayload['address_note']);
+        $this->assertSame('qris', $capturedPayload['payment_method']);
+        $this->assertArrayNotHasKey('pin', $capturedPayload);
+        $this->assertSame('grab_express', $capturedPayload['packages'][0]['service']);
+        $this->assertNotEmpty($capturedPayload['packages'][0]['destination']['address_note']);
+        $this->assertSame('Bakwan Jagung (1x)', $capturedPayload['packages'][0]['items'][0]['description']);
+        $this->assertMatchesRegularExpression('/^NAUM-\d{12}$/', $capturedPayload['packages'][0]['order_id']);
+
+        $order->refresh();
+        $this->assertSame('GRAB-AWB-01', $order->ka_awb);
+        $this->assertSame(ShippingService::STATUS_BOOKED, $order->shipping_status);
+    }
+
+    public function test_nested_kiriminaja_validation_errors_are_surfaced_with_order_prefix_hint(): void
+    {
+        config(['kiriminaja.order_prefix' => '']);
+
+        $this->fakeStandardKiriminAjaAndGeo([
+            'https://tdev.kiriminaja.com/api/mitra/v6.2/instant/request_pickup' => Http::response([
+                'message' => 'Terjadi kesalahan pada pembuatan paket',
+                'errors' => [
+                    'packages' => [[
+                        'errors' => ['Format Order ID tidak sesuai dengan yang anda daftarkan'],
+                        'order_id' => 'NR-PO-261121-W3DS',
+                    ]],
+                ],
+                'status' => false,
+            ], 400),
+        ]);
+
+        $store = $this->makeStore();
+        $admin = $this->makeStoreAdmin($store);
+        $client = Client::create([
+            'name' => 'Pelanggan Test',
+            'email' => 'pelanggan@example.com',
+            'whatsapp' => '08123456789',
+            'address' => 'Jl. Kalibata Raya No. 8',
+        ]);
+        $order = Order::create([
+            'order_number' => 'NR-PO-261121-W3DS',
+            'store_id' => $store->id,
+            'client_id' => $client->id,
+            'status' => Order::STATUS_CONFIRMED,
+            'payment_method' => 'QRIS Statik',
+            'payment_status' => 'paid',
+            'subtotal' => 25000,
+            'discount_amount' => 0,
+            'shipping_cost' => 15000,
+            'total_amount' => 40000,
+            'fulfillment_type' => Order::FULFILLMENT_DELIVERY,
+            'shipping_type' => 'instant',
+            'shipping_courier' => 'gosend',
+            'shipping_service_name' => 'GoSend Instant',
+            'shipping_service_type' => 'instant',
+            'shipping_status' => ShippingService::STATUS_WAITING,
+            'shipping_address' => [
+                'recipient_name' => 'Pelanggan Test',
+                'phone' => '08123456789',
+                'province_id' => 6,
+                'city_id' => 153,
+                'district_id' => 2102,
+                'subdistrict_id' => 31002,
+                'postal_code' => '12740',
+                'address' => 'Jl. Kalibata Raya No. 8, Pancoran, Jakarta Selatan',
+                'latitude' => -6.256,
+                'longitude' => 106.851,
+            ],
+        ]);
+        $menu = $this->makeMenu($store, 25000);
+        $order->items()->create([
+            'menu_id' => $menu->id,
+            'menu_name' => $menu->name,
+            'price' => 25000,
+            'quantity' => 1,
+            'subtotal' => 25000,
+        ]);
+
+        $res = $this->actingAs($admin)
+            ->postJson("/{$store->slug}/backend/orders/{$order->id}/book-shipping");
+
+        $res->assertStatus(422);
+        $msg = (string) $res->json('message');
+        $this->assertStringContainsString('Format Order ID tidak sesuai dengan yang anda daftarkan', $msg);
+        $this->assertStringContainsString('KIRIMINAJA_ORDER_PREFIX', $msg);
     }
 }

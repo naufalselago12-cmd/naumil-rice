@@ -40,7 +40,7 @@ class ShippingService
     |--------------------------------------------------------------------------
     */
 
-    /** 0812.. / +62812.. / 62812.. -> 62812.. */
+    /** 0812.. / +62812.. / 62812.. -> 62812.. (maks 14 digit sesuai validasi KiriminAja v6.2) */
     public static function normalizePhone(?string $phone): string
     {
         $digits = preg_replace('/\D+/', '', (string) $phone);
@@ -48,12 +48,42 @@ class ShippingService
             return '';
         }
         if (str_starts_with($digits, '0')) {
-            return '62' . substr($digits, 1);
+            $digits = '62' . substr($digits, 1);
+        } elseif (str_starts_with($digits, '8')) {
+            $digits = '62' . $digits;
         }
-        if (str_starts_with($digits, '8')) {
-            return '62' . $digits;
+        // KiriminAja v6.2 membatasi panjang nomor telepon 8-14 karakter.
+        // Jika format 628... melebihi 14 digit, ubah ke format 08... (hemat 1 digit) dan potong maks 14 digit.
+        if (strlen($digits) > 14 && str_starts_with($digits, '628')) {
+            $digits = '0' . substr($digits, 2);
         }
-        return $digits;
+        return substr($digits, 0, 14);
+    }
+
+    /**
+     * Normalisasi kode kurir instant KiriminAja.
+     * Endpoint pricing (/v4/instant/pricing) mengembalikan "grab",
+     * sedangkan pickup (/v6.2/instant/request_pickup) mewajibkan: gosend, grab_express, borzo.
+     */
+    public static function normalizeInstantCourier(string $courier): string
+    {
+        $code = strtolower(trim($courier));
+        return match ($code) {
+            'grab', 'grabexpress', 'grab-express', 'grab_express' => 'grab_express',
+            'gojek', 'go-send', 'gosend' => 'gosend',
+            'borzo', 'mrp', 'mrspeedy' => 'borzo',
+            default => $code,
+        };
+    }
+
+    /** Metode bayar v6.2 yang valid: credit atau qris (bukan cash). */
+    protected function paymentMethod(): string
+    {
+        $method = strtolower(trim((string) config('kiriminaja.payment_method', 'credit')));
+        if ($method === 'cash' || $method === 'qris') {
+            return 'qris';
+        }
+        return 'credit';
     }
 
     public function weightFor(Store $store, int $totalQty): int
@@ -71,7 +101,12 @@ class ShippingService
     {
         $configuredExpress = config('kiriminaja.default_express_couriers');
         $configuredInstant = config('kiriminaja.default_instant_couriers');
-        $selected = array_values(array_filter((array) $store->delivery_couriers));
+        $selected = array_values(array_unique(array_map(
+            fn ($c) => in_array(strtolower((string) $c), ['grab', 'grabexpress', 'grab-express', 'gojek', 'go-send', 'mrp', 'mrspeedy'], true)
+                ? self::normalizeInstantCourier((string) $c)
+                : (string) $c,
+            array_filter((array) $store->delivery_couriers)
+        )));
 
         $active = [];
         $names = [];
@@ -195,7 +230,11 @@ class ShippingService
                         'timezone' => config('kiriminaja.instant.timezone'),
                     ]);
                     foreach ($res['result'] ?? [] as $r) {
-                        $courier = (string) ($r['name'] ?? '');
+                        $courier = self::normalizeInstantCourier((string) ($r['name'] ?? ''));
+                        if ($courier === '') {
+                            continue;
+                        }
+                        $courierName = $allowed['names'][$courier] ?? Str::headline($courier);
                         foreach ($r['costs'] ?? [] as $c) {
                             $cost = (int) round((float) Arr::get($c, 'price.shipping_costs', 0));
                             if ($cost <= 0) {
@@ -206,9 +245,9 @@ class ShippingService
                                 'key' => "instant:{$courier}:{$serviceType}",
                                 'type' => 'instant',
                                 'courier' => $courier,
-                                'courier_name' => $allowed['names'][$courier] ?? Str::headline($courier),
+                                'courier_name' => $courierName,
                                 'service_type' => $serviceType,
-                                'service_name' => Str::headline($courier) . ' ' . Str::headline($serviceType),
+                                'service_name' => $courierName . ' ' . Str::headline($serviceType),
                                 'cost' => $cost,
                                 'etd' => $c['estimation'] ?? null,
                                 'group' => 'instant',
@@ -236,8 +275,12 @@ class ShippingService
 
     public function findOption(array $options, string $type, string $courier, string $serviceType): ?array
     {
+        $normalizedCourier = $type === 'instant' ? self::normalizeInstantCourier($courier) : $courier;
         foreach ($options as $o) {
-            if ($o['type'] === $type && $o['courier'] === $courier && strcasecmp($o['service_type'], $serviceType) === 0) {
+            $optCourier = ($o['type'] ?? '') === 'instant'
+                ? self::normalizeInstantCourier((string) ($o['courier'] ?? ''))
+                : (string) ($o['courier'] ?? '');
+            if ($o['type'] === $type && strcasecmp($optCourier, $normalizedCourier) === 0 && strcasecmp($o['service_type'], $serviceType) === 0) {
                 return $o;
             }
         }
@@ -286,9 +329,20 @@ class ShippingService
         $type = $order->shipping_type;
         $partnerOrderId = $this->partnerOrderId($order);
 
-        $response = $type === 'instant'
-            ? $this->ka->createInstantOrder($this->buildInstantPayload($order, $store, $dest, $partnerOrderId))
-            : $this->ka->createExpressOrder($this->buildExpressPayload($order, $store, $dest, $partnerOrderId));
+        try {
+            $response = $type === 'instant'
+                ? $this->ka->createInstantOrder($this->buildInstantPayload($order, $store, $dest, $partnerOrderId))
+                : $this->ka->createExpressOrder($this->buildExpressPayload($order, $store, $dest, $partnerOrderId));
+        } catch (KiriminAjaException $e) {
+            if (stripos($e->getMessage(), 'Format Order ID tidak sesuai') !== false) {
+                $prefix = trim((string) config('kiriminaja.order_prefix', ''));
+                $hint = $prefix === ''
+                    ? ' Setel KIRIMINAJA_ORDER_PREFIX di file .env sesuai Prefix Order ID yang terdaftar di Dashboard KiriminAja (Pengaturan > Integrasi Aplikasi).'
+                    : " Prefix KIRIMINAJA_ORDER_PREFIX saat ini \"{$prefix}\" (Order ID: {$partnerOrderId}) belum cocok dengan Prefix yang terdaftar di Dashboard KiriminAja.";
+                throw new KiriminAjaException($e->getMessage() . '.' . $hint, $e->status ?: $e->getCode(), $e->body);
+            }
+            throw $e;
+        }
 
         $parsed = $this->parseOrderResponse($response, $partnerOrderId);
 
@@ -306,7 +360,7 @@ class ShippingService
             'status' => $order->status,
             'note' => sprintf(
                 'Pengiriman dibuat via KiriminAja (%s %s)%s.',
-                strtoupper((string) $order->shipping_courier),
+                strtoupper($type === 'instant' ? self::normalizeInstantCourier((string) $order->shipping_courier) : (string) $order->shipping_courier),
                 $order->shipping_service_type,
                 $parsed['awb'] ? ' - AWB ' . $parsed['awb'] : ' - AWB menyusul'
             ),
@@ -317,6 +371,30 @@ class ShippingService
 
     protected function partnerOrderId(Order $order): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9]+/', '', strtoupper(trim((string) config('kiriminaja.order_prefix', ''))));
+
+        if ($prefix !== '') {
+            $datePart = ($order->created_at ?? now())->format('ymd');
+            $idPart = str_pad((string) $order->id, 6, '0', STR_PAD_LEFT);
+            $baseDigits = $datePart . $idPart; // 12 digit unik per order
+            $maxDigits = max(4, 25 - strlen($prefix) - 1);
+
+            if (empty($order->ka_order_id)) {
+                return $prefix . '-' . substr($baseDigits, 0, $maxDigits);
+            }
+
+            // Order ID partner harus unik saat membuat ulang setelah pembatalan -> tetap format {PREFIX}-{digits}
+            $attempt = 2;
+            $baseWithPrefix = $prefix . '-' . substr($baseDigits, 0, max(4, $maxDigits - 2));
+            if (str_starts_with((string) $order->ka_order_id, $baseWithPrefix)) {
+                $tail = substr((string) $order->ka_order_id, strlen($baseWithPrefix));
+                if (ctype_digit($tail) && (int) $tail >= 2) {
+                    $attempt = (int) $tail + 1;
+                }
+            }
+            return $baseWithPrefix . str_pad((string) $attempt, 2, '0', STR_PAD_LEFT);
+        }
+
         $base = Str::limit($order->order_number, 25, '');
         if (empty($order->ka_order_id)) {
             return $base;
@@ -333,10 +411,11 @@ class ShippingService
     {
         $name = trim(preg_replace('/[^\pL\pN ]+/u', '', $store->name));
         $name = $name !== '' ? $name : 'Naumil Store';
+        $name = trim(mb_substr($name, 0, $max));
         if (mb_strlen($name) < $min) {
             $name = str_pad($name . ' Store', $min, '.');
         }
-        return mb_substr($name, 0, $max);
+        return trim(mb_substr($name, 0, $max));
     }
 
     protected function padAddress(string $address, int $min = 20): string
@@ -404,6 +483,8 @@ class ShippingService
             'Makanan - hindari dibanting',
         ])));
 
+        $paymentMethod = $this->paymentMethod();
+
         $payload = [
             'address' => $this->padAddress($store->delivery_origin_full_address),
             'phone' => self::normalizePhone($store->phone),
@@ -415,7 +496,7 @@ class ShippingService
             'name' => $this->senderName($store, 8, 14),
             'zipcode' => (string) $store->ka_postal_code,
             'schedule' => $this->pickupSchedule(),
-            'payment_method' => config('kiriminaja.payment_method'),
+            'payment_method' => $paymentMethod,
             'packages' => [[
                 'order_id' => $partnerOrderId,
                 'destination_name' => Str::limit($dest['recipient_name'] ?? 'Pelanggan', 40, ''),
@@ -445,8 +526,9 @@ class ShippingService
             ]],
         ];
 
-        if ($pin = config('kiriminaja.pin')) {
-            $payload['pin'] = (string) $pin;   // jangan kirim string kosong
+        $pin = trim((string) config('kiriminaja.pin', ''));
+        if ($paymentMethod === 'credit' && $pin !== '') {
+            $payload['pin'] = $pin;   // jangan kirim string kosong atau saat non-credit
         }
 
         return $payload;
@@ -456,21 +538,48 @@ class ShippingService
     {
         $n = $this->packageNumbers($order, $store);
 
-        $items = $order->items->map(fn ($it) => [
-            'name' => Str::limit($it->menu_name, 60, ''),
-            'price' => (int) round($it->price * $it->quantity),
-            'weight' => max(1, $n['unit_weight'] * (int) $it->quantity),
-        ])->values()->all();
+        $items = $order->items->map(function ($it) use ($n) {
+            $qty = max(1, (int) $it->quantity);
+            $name = Str::limit(trim((string) $it->menu_name) ?: 'Menu Pesanan', 60, '');
+            return [
+                'name' => $name,
+                'description' => Str::limit("{$name} ({$qty}x)", 100, ''),
+                'price' => (int) round($it->price * $qty),
+                'weight' => max(1, $n['unit_weight'] * $qty),
+            ];
+        })->values()->all();
+
+        if (empty($items)) {
+            $items[] = [
+                'name' => 'Pesanan Makanan',
+                'description' => Str::limit('Pesanan ' . $order->order_number, 100, ''),
+                'price' => max(0, $n['item_value']),
+                'weight' => max(1, $n['weight']),
+            ];
+        }
+
+        // KiriminAja v6.2/instant/request_pickup mewajibkan address_note tidak kosong (wajib diisi).
+        $originAddressNote = trim((string) $store->ka_address_note);
+        if ($originAddressNote === '') {
+            $originAddressNote = trim((string) ($store->ka_address ?: $store->name ?: 'Lokasi Toko'));
+        }
+
+        $destAddressNote = trim((string) ($dest['address_note'] ?? ''));
+        if ($destAddressNote === '') {
+            $destAddressNote = trim((string) ($dest['address'] ?? 'Lokasi Tujuan'));
+        }
+
+        $paymentMethod = $this->paymentMethod();
 
         $payload = [
             'address' => $this->padAddress($store->delivery_origin_full_address),
-            'address_note' => Str::limit((string) $store->ka_address_note, 40, ''),
+            'address_note' => Str::limit($originAddressNote, 40, ''),
             'phone' => self::normalizePhone($store->phone),
             'latitude' => (float) $store->ka_latitude,
             'longitude' => (float) $store->ka_longitude,
             'name' => $this->senderName($store, 10, 40),
             'zipcode' => (string) $store->ka_postal_code,
-            'payment_method' => config('kiriminaja.payment_method'),
+            'payment_method' => $paymentMethod,
             'packages' => [[
                 'order_id' => $partnerOrderId,
                 'destination' => [
@@ -478,11 +587,11 @@ class ShippingService
                     'phone' => self::normalizePhone($dest['phone'] ?? ''),
                     'latitude' => (float) ($dest['latitude'] ?? 0),
                     'longitude' => (float) ($dest['longitude'] ?? 0),
-                    'address' => $this->destinationFullAddress($dest),
-                    'address_note' => Str::limit((string) ($dest['address_note'] ?? ''), 100, ''),
+                    'address' => $this->padAddress($this->destinationFullAddress($dest)),
+                    'address_note' => Str::limit($destAddressNote, 100, ''),
                 ],
                 'shipping_cost' => (int) round($order->shipping_cost),
-                'service' => $order->shipping_courier,
+                'service' => self::normalizeInstantCourier((string) $order->shipping_courier),
                 'service_type' => $order->shipping_service_type ?: 'instant',
                 'package_type_id' => (int) config('kiriminaja.package.type_id'),
                 'vehicle' => config('kiriminaja.instant.vehicle'),
@@ -490,8 +599,9 @@ class ShippingService
             ]],
         ];
 
-        if ($pin = config('kiriminaja.pin')) {
-            $payload['pin'] = (string) $pin;
+        $pin = trim((string) config('kiriminaja.pin', ''));
+        if ($paymentMethod === 'credit' && $pin !== '') {
+            $payload['pin'] = $pin;
         }
 
         return $payload;
@@ -522,7 +632,8 @@ class ShippingService
     /** Menormalkan respons v6.2 (details[] / results[]) maupun v4 (result.packages[]). */
     protected function parseOrderResponse(array $res, string $fallbackOrderId): array
     {
-        $pkg = Arr::get($res, 'details.0')
+        $details = $res['details'] ?? null;
+        $pkg = (is_array($details) && array_is_list($details) ? ($details[0] ?? null) : (is_array($details) ? $details : null))
             ?? Arr::get($res, 'results.0')
             ?? Arr::get($res, 'result.packages.0')
             ?? [];
