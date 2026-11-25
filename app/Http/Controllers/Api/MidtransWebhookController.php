@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\OrderStatusLog;
 use App\Events\OrderStatusUpdated;
 use App\Services\MidtransPaymentService;
+use App\Services\StoreNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -89,7 +90,75 @@ class MidtransWebhookController extends Controller
             $order = Order::with(['store', 'client'])->where('payment_id', $orderId)->first();
         }
 
+        $service = new MidtransPaymentService();
+        $isSettled = ($transactionStatus === 'settlement')
+            || ($transactionStatus === 'capture' && $fraudStatus === 'accept');
+
+        // 3b. Jika tidak ada Order di database, cek apakah ini pembayaran QR Static Midtrans (GoPay Static QRIS).
+        // Pada QR Static Midtrans, tidak ada order yang dibuat sebelumnya via API — Midtrans langsung mengirim
+        // webhook settlement dengan payment_type="qris" dan order_id sistem (umumnya "QRIS-xxx").
         if (!$order) {
+            $isQrisStaticCandidate = str_contains(strtolower($paymentType), 'qris')
+                || str_starts_with(strtoupper($orderId), 'QRIS-');
+
+            if ($isQrisStaticCandidate) {
+                [$resolvedStore, $isStaticSigValid] = $this->resolveStoreForStaticQris($service, $payload, $store_slug);
+
+                if (!$isStaticSigValid) {
+                    if ($resolvedStore || !empty($incomingSignature)) {
+                        Log::warning("[MIDTRANS STATIC QRIS] Signature key invalid or store key mismatch for {$orderId}!", [
+                            'store_slug' => $store_slug,
+                            'merchant_id' => $payload['merchant_id'] ?? null,
+                            'received_signature' => $incomingSignature,
+                        ]);
+
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Invalid signature key',
+                        ], 401);
+                    }
+                }
+
+                if ($resolvedStore && $isStaticSigValid) {
+                    if ($isSettled && (float) $grossAmount > 0) {
+                        $notification = app(StoreNotificationService::class)
+                            ->notifyStaticQrisPayment($resolvedStore, $payload);
+
+                        Log::info("[MIDTRANS STATIC QRIS] Payment settled & notification dispatched.", [
+                            'store_id' => $resolvedStore->id,
+                            'store_slug' => $resolvedStore->slug,
+                            'order_id' => $orderId,
+                            'transaction_id' => $payload['transaction_id'] ?? null,
+                            'gross_amount' => $grossAmount,
+                            'issuer' => $payload['issuer'] ?? null,
+                            'notification_id' => $notification?->id,
+                        ]);
+
+                        return response()->json([
+                            'status' => 'success',
+                            'mode' => 'static_qris',
+                            'message' => 'Static QRIS payment notification processed successfully',
+                            'store_id' => $resolvedStore->id,
+                            'order_id' => $orderId,
+                            'transaction_id' => $payload['transaction_id'] ?? null,
+                            'gross_amount' => (float) $grossAmount,
+                            'payment_status' => 'paid',
+                            'notification_id' => $notification?->id,
+                        ], 200);
+                    }
+
+                    Log::info("[MIDTRANS STATIC QRIS] Non-settled notification acknowledged: {$orderId} ({$transactionStatus})");
+
+                    return response()->json([
+                        'status' => 'success',
+                        'mode' => 'static_qris',
+                        'message' => 'Static QRIS notification acknowledged (not settled)',
+                        'order_id' => $orderId,
+                        'transaction_status' => $transactionStatus,
+                    ], 200);
+                }
+            }
+
             Log::warning("[MIDTRANS NOTIFICATION] Order not found for order_id: {$orderId}");
             return response()->json([
                 'status' => 'error',
@@ -103,23 +172,10 @@ class MidtransWebhookController extends Controller
         }
 
         // 4. Verify Signature Key
-        $service = new MidtransPaymentService();
         $isSignatureValid = false;
 
         if ($store) {
-            // Candidate keys: active, sandbox, and production keys
-            $serverKeys = array_values(array_filter([
-                $store->active_midtrans_server_key,
-                $store->midtrans_server_key,
-                $store->midtrans_server_key_production,
-            ]));
-
-            foreach ($serverKeys as $key) {
-                if ($service->verifySignature($payload, $key)) {
-                    $isSignatureValid = true;
-                    break;
-                }
-            }
+            $isSignatureValid = $this->verifyStoreSignature($service, $store, $payload);
         }
 
         if (!$isSignatureValid && !empty($incomingSignature)) {
@@ -133,11 +189,6 @@ class MidtransWebhookController extends Controller
         }
 
         // 5. Update Order Payment Status based on Midtrans Transaction Status
-        $isSettled = ($transactionStatus === 'settlement');
-        if ($transactionStatus === 'capture') {
-            $isSettled = ($fraudStatus === 'accept');
-        }
-
         if ($isSettled) {
             if ($order->payment_status !== 'paid') {
                 $order->update([
@@ -185,6 +236,85 @@ class MidtransWebhookController extends Controller
             'order_number' => $order->order_number,
             'payment_status' => $order->payment_status,
         ], 200);
+    }
+
+    /**
+     * Verifikasi SHA512 signature key Midtrans terhadap kandidat Server Key milik store (aktif, production, sandbox).
+     */
+    protected function verifyStoreSignature(MidtransPaymentService $service, Store $store, array $payload): bool
+    {
+        $serverKeys = array_values(array_unique(array_filter([
+            trim((string) ($store->active_midtrans_server_key ?? '')),
+            trim((string) ($store->midtrans_server_key_production ?? '')),
+            trim((string) ($store->midtrans_server_key ?? '')),
+        ])));
+
+        foreach ($serverKeys as $key) {
+            if ($service->verifySignature($payload, $key)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Resolusi toko pemilik transaksi QR Static Midtrans dengan 3 strategi berjenjang
+     * dan validasi kriptografi SHA512 signature_key wajib lolos:
+     * 1. Parameter {store_slug} di URL webhook
+     * 2. Field merchant_id di payload webhook (cocokkan ke midtrans_merchant_id_production / midtrans_merchant_id)
+     * 3. Pencocokan langsung signature_key terhadap seluruh toko aktif yang mengonfigurasi Server Key Midtrans
+     *
+     * @return array{0: ?Store, 1: bool}
+     */
+    protected function resolveStoreForStaticQris(
+        MidtransPaymentService $service,
+        array $payload,
+        ?string $storeSlug
+    ): array {
+        // 1. Jika URL webhook mencantumkan {store_slug}
+        if (!empty($storeSlug)) {
+            $store = Store::where('slug', $storeSlug)->orWhere('code', $storeSlug)->first();
+            if ($store) {
+                return [$store, $this->verifyStoreSignature($service, $store, $payload)];
+            }
+        }
+
+        // 2. Jika payload mencantumkan merchant_id Midtrans (mis. G123456789)
+        $merchantId = trim((string) ($payload['merchant_id'] ?? ''));
+        if ($merchantId !== '') {
+            $merchantStores = Store::where('midtrans_merchant_id_production', $merchantId)
+                ->orWhere('midtrans_merchant_id', $merchantId)
+                ->get();
+
+            foreach ($merchantStores as $candidate) {
+                if ($this->verifyStoreSignature($service, $candidate, $payload)) {
+                    return [$candidate, true];
+                }
+            }
+
+            if ($merchantStores->isNotEmpty()) {
+                return [$merchantStores->first(), false];
+            }
+        }
+
+        // 3. Fallback: cocokkan signature_key terhadap semua toko yang menyimpan Midtrans Server Key
+        $storesWithKeys = Store::where(function ($q) {
+            $q->whereNotNull('midtrans_server_key_production')
+                ->where('midtrans_server_key_production', '!=', '')
+                ->orWhere(function ($q2) {
+                    $q2->whereNotNull('midtrans_server_key')
+                        ->where('midtrans_server_key', '!=', '');
+                });
+        })->get();
+
+        foreach ($storesWithKeys as $candidate) {
+            if ($this->verifyStoreSignature($service, $candidate, $payload)) {
+                return [$candidate, true];
+            }
+        }
+
+        return [null, false];
     }
 }
 

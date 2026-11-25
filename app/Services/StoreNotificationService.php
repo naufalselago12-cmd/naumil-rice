@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Models\Store;
 use App\Models\StoreNotification;
 use App\Models\User;
 use Illuminate\Database\QueryException;
@@ -87,6 +88,118 @@ class StoreNotificationService
         return $this->record($order, StoreNotification::TYPE_CASHIER, $event, [
             'cashier_payment_mode' => $isCash ? 'cash' : 'qris',
         ]);
+    }
+
+    /**
+     * Pembayaran masuk melalui QR Static Midtrans (GoPay Static QRIS) tanpa order transaksi.
+     * Dikirim ke SELURUH akun aktif cabang (Admin Toko & Kasir) menggunakan jingle notif_pembayaran.wav.
+     * Karena tidak terhubung ke order transaksi, TTS HANYA menyebutkan nominal pembayaran berhasil
+     * tanpa rincian menu (baik untuk akun Admin maupun akun Kasir).
+     */
+    public function notifyStaticQrisPayment(Store $store, array $payload): ?StoreNotification
+    {
+        try {
+            $orderId = trim((string) ($payload['order_id'] ?? ''));
+            $transactionId = trim((string) ($payload['transaction_id'] ?? ''));
+            $merchantId = trim((string) ($payload['merchant_id'] ?? ''));
+            $issuer = trim((string) ($payload['issuer'] ?? ''));
+            $acquirer = trim((string) ($payload['acquirer'] ?? ''));
+            $settlementTime = trim((string) ($payload['settlement_time'] ?? ($payload['transaction_time'] ?? '')));
+            $amount = (float) ($payload['gross_amount'] ?? 0);
+
+            if ($amount <= 0) {
+                return null;
+            }
+
+            $uniqueKey = $transactionId !== '' ? $transactionId : $orderId;
+            if ($uniqueKey === '') {
+                $uniqueKey = sha1(json_encode($payload) ?: uniqid('qris_static_', true));
+            }
+            $externalRef = 'midtrans_qris_static:' . mb_substr($uniqueKey, 0, 95);
+
+            $existing = StoreNotification::where('store_id', $store->id)
+                ->where('external_ref', $externalRef)
+                ->first();
+            if ($existing) {
+                return $existing;
+            }
+
+            $issuerLabel = $issuer !== ''
+                ? strtoupper($issuer)
+                : ($acquirer !== '' ? strtoupper($acquirer) : '');
+            $paymentLabel = 'QR Static Midtrans' . ($issuerLabel !== '' ? " ({$issuerLabel})" : '');
+            $totalFormatted = 'Rp ' . number_format($amount, 0, ',', '.');
+            $refDisplay = $orderId !== '' ? $orderId : $transactionId;
+
+            $title = 'Pembayaran QR Static Lunas' . ($issuerLabel !== '' ? " - {$issuerLabel}" : '');
+            // Baris pertama diawali "Total Rp ..." agar ekstraktor body fallback tidak membacanya sebagai rincian menu
+            $body = "Total {$totalFormatted} - {$paymentLabel}\nRef #{$refDisplay} · Pembayaran QR Static";
+
+            $data = [
+                'order_number' => $refDisplay ?: 'QRIS-STATIC',
+                'order_source' => 'qris_static',
+                'is_cashier' => false,
+                'is_qris_static' => true,
+                'has_linked_order' => false,
+                'cashier_name' => null,
+                'customer_name' => 'Pembayaran QR Static' . ($issuerLabel !== '' ? " · {$issuerLabel}" : ''),
+                'customer_whatsapp' => null,
+                'items' => [],
+                'items_tts_summary' => '',
+                'include_items_tts' => false,
+                'subtotal' => $amount,
+                'discount' => 0.0,
+                'shipping_cost' => 0.0,
+                'fulfillment_type' => 'pickup',
+                'shipping_courier' => null,
+                'shipping_service_name' => null,
+                'shipping_address' => null,
+                'ka_awb' => null,
+                'total' => $amount,
+                'payment_method' => 'QR Static Midtrans',
+                'payment_label' => $paymentLabel,
+                'payment_status' => 'paid',
+                'order_status' => 'settlement',
+                'notes' => 'Pembayaran diterima via QR Static Midtrans (tidak terhubung ke order transaksi).',
+                'midtrans_order_id' => $orderId,
+                'midtrans_transaction_id' => $transactionId,
+                'midtrans_merchant_id' => $merchantId,
+                'issuer' => $issuer,
+                'acquirer' => $acquirer,
+                'settlement_time' => $settlementTime,
+            ];
+
+            try {
+                $notification = StoreNotification::create([
+                    'store_id' => $store->id,
+                    'order_id' => null,
+                    'external_ref' => $externalRef,
+                    'type' => StoreNotification::TYPE_QRIS_STATIC,
+                    'event' => 'qris_static_paid',
+                    'title' => $title,
+                    'body' => $body,
+                    'data' => $data,
+                ]);
+            } catch (QueryException $e) {
+                // Race condition: webhook retry sudah diproses request lain
+                return StoreNotification::where('store_id', $store->id)
+                    ->where('external_ref', $externalRef)
+                    ->first();
+            }
+
+            $id = $notification->id;
+            app()->terminating(function () use ($id) {
+                $this->sendPush($id);
+            });
+
+            return $notification;
+        } catch (\Throwable $e) {
+            Log::error('StoreNotification QR Static gagal dibuat: ' . $e->getMessage(), [
+                'store_id' => $store->id,
+                'order_id' => $payload['order_id'] ?? null,
+            ]);
+            return null;
+        }
     }
 
     /**
@@ -307,17 +420,19 @@ class StoreNotificationService
         $url = route('store.backend.notification', ['store_slug' => $slug]);
 
         $isCashierNotif = $notification->type === StoreNotification::TYPE_CASHIER;
+        $isQrisStaticNotif = $notification->type === StoreNotification::TYPE_QRIS_STATIC
+            || $notification->event === 'qris_static_paid';
         // HANYA COD & Pembatalan yang memakai notif_pembelian.wav (channel COD).
-        // Pembayaran Tunai (Cash Kasir), QRIS Kasir, dan Pembayaran Online semuanya memakai notif_pembayaran.wav (channel Direct).
+        // Pembayaran Tunai (Cash Kasir), QRIS Kasir, QR Static Midtrans, dan Pembayaran Online semuanya memakai notif_pembayaran.wav (channel Direct).
         $useCodChannel = in_array($notification->type, [StoreNotification::TYPE_COD, StoreNotification::TYPE_CANCEL], true);
         $androidChannelId = $useCodChannel
             ? config('onesignal.android_channel_cod')
             : config('onesignal.android_channel_direct');
         $androidSound = $useCodChannel ? 'notif_pembelian' : 'notif_pembayaran';
 
-        // Rincian menu TTS disiapkan dari snapshot untuk dikirim HANYA ke akun Kasir
-        $itemsTtsSummary = (string) ($notification->data['items_tts_summary'] ?? '');
-        if ($itemsTtsSummary === '' && !empty($notification->data['items'])) {
+        // Rincian menu TTS disiapkan dari snapshot untuk dikirim HANYA ke akun Kasir (kecuali QR Static karena tidak punya order/menu)
+        $itemsTtsSummary = $isQrisStaticNotif ? '' : (string) ($notification->data['items_tts_summary'] ?? '');
+        if (!$isQrisStaticNotif && $itemsTtsSummary === '' && !empty($notification->data['items'])) {
             $itemsTtsSummary = collect($notification->data['items'])
                 ->map(fn ($i) => ((int) ($i['quantity'] ?? 1)) . ' ' . trim((string) ($i['name'] ?? '')))
                 ->filter()
@@ -332,13 +447,19 @@ class StoreNotificationService
             'type' => $notification->type,
             'order_id' => $notification->order_id,
             'event' => $notification->event,
-            'order_source' => $isCashierNotif ? Order::SOURCE_CASHIER : ($notification->data['order_source'] ?? Order::SOURCE_ONLINE),
+            'order_source' => $isQrisStaticNotif
+                ? 'qris_static'
+                : ($isCashierNotif ? Order::SOURCE_CASHIER : ($notification->data['order_source'] ?? Order::SOURCE_ONLINE)),
             'is_cashier' => $isCashierNotif,
+            'is_qris_static' => $isQrisStaticNotif,
+            'has_linked_order' => $notification->order_id !== null,
             'cashier_name' => (string) ($notification->data['cashier_name'] ?? ''),
             'payment_status' => $notification->data['payment_status'] ?? '',
             'total' => (float) ($notification->data['total'] ?? 0),
             'customer_name' => $notification->data['customer_name'] ?? '',
             'order_number' => $notification->data['order_number'] ?? '',
+            'issuer' => (string) ($notification->data['issuer'] ?? ''),
+            'acquirer' => (string) ($notification->data['acquirer'] ?? ''),
             'cancelled_by' => $notification->data['cancelled_by'] ?? '',
             'cancellation_reason' => $notification->data['cancellation_reason'] ?? '',
         ];
@@ -356,8 +477,9 @@ class StoreNotificationService
             $batches['cashier'] = [
                 'external_ids' => $cashierExternalIds,
                 'target_role' => User::ROLE_CASHIER,
-                'include_items_tts' => true,
-                'items_tts_summary' => $itemsTtsSummary,
+                // QR Static tidak terhubung ke order transaksi -> TTS kasir hanya nominal pembayaran berhasil
+                'include_items_tts' => !$isQrisStaticNotif,
+                'items_tts_summary' => $isQrisStaticNotif ? '' : $itemsTtsSummary,
             ];
         }
 
@@ -375,7 +497,9 @@ class StoreNotificationService
                     // web_url: hanya untuk Web Push. Di aplikasi mobile, klik notifikasi ditangani
                     // oleh aplikasi (membuka halaman Notifikasi / Pesanan) lewat additionalData.
                     'web_url' => $url,
-                    'web_push_topic' => 'order-' . $notification->order_id,
+                    'web_push_topic' => $notification->order_id
+                        ? 'order-' . $notification->order_id
+                        : 'notif-' . $notification->id,
                     'chrome_web_icon' => asset('favicon-192x192.png'),
                     // Android channel native:
                     // - COD / Cancel -> naumil_cod_v2 (notif_pembelian.wav)

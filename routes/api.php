@@ -57,6 +57,9 @@ Route::prefix('v1')->group(function () {
     Route::post('/customer/login', [\App\Http\Controllers\CustomerAuthController::class, 'loginLoyalty']);
     Route::post('/customer/login-loyalty', [\App\Http\Controllers\CustomerAuthController::class, 'loginLoyalty']);
     Route::post('/customer/resend-activation', [\App\Http\Controllers\CustomerAuthController::class, 'resendActivation']);
+    Route::post('/customer/forgot-password/send-otp', [\App\Http\Controllers\CustomerAuthController::class, 'sendPasswordResetOtp'])->middleware('throttle:10,1');
+    Route::post('/customer/forgot-password/verify-otp', [\App\Http\Controllers\CustomerAuthController::class, 'verifyPasswordResetOtp'])->middleware('throttle:20,1');
+    Route::post('/customer/forgot-password/reset', [\App\Http\Controllers\CustomerAuthController::class, 'resetPasswordWithOtp'])->middleware('throttle:10,1');
     Route::post('/customer/update-stores', [\App\Http\Controllers\CustomerAuthController::class, 'updateStoreAffiliations']);
     Route::post('/customer/update-profile', [\App\Http\Controllers\CustomerAuthController::class, 'updateProfile']);
     Route::get('/customer/profile-data', [\App\Http\Controllers\CustomerAuthController::class, 'getProfileData']);

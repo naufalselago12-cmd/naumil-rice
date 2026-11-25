@@ -9,6 +9,8 @@ use App\Services\CustomerNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 
 class CustomerAuthController extends Controller
@@ -187,6 +189,221 @@ class CustomerAuthController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Email verifikasi baru berhasil dikirimkan ke {$client->email}. Silakan periksa kotak masuk atau spam.",
+        ]);
+    }
+
+    /**
+     * Step 1 Lupa Password: Kirim kode OTP 6 digit ke email Pelanggan Setia terdaftar.
+     */
+    public function sendPasswordResetOtp(Request $request)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+        ], [
+            'email.required' => 'Email wajib diisi.',
+            'email.email' => 'Format alamat email tidak valid.',
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $client = Client::where('email', $email)->first();
+
+        if (!$client) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email belum terdaftar sebagai Pelanggan Setia. Silakan periksa kembali atau daftar akun baru.',
+            ], 422);
+        }
+
+        if (!$client->is_loyalty_member || empty($client->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email ini belum terdaftar sebagai akun Pelanggan Setia. Silakan daftar akun terlebih dahulu.',
+            ], 422);
+        }
+
+        $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $client->forceFill([
+            'password_reset_otp' => Hash::make($otp),
+            'password_reset_otp_expires_at' => now()->addMinutes(10),
+            'password_reset_otp_attempts' => 0,
+            'password_reset_token' => null,
+            'password_reset_token_expires_at' => null,
+        ])->save();
+
+        $sent = app(CustomerNotificationService::class)->sendPasswordResetOtpEmail($client, $otp);
+
+        if (!$sent && app()->environment('production')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengirim email kode OTP saat ini. Silakan coba beberapa saat lagi.',
+            ], 500);
+        }
+
+        Log::info("OTP Reset Password Pelanggan Setia dikirim ke {$client->email}");
+
+        return response()->json([
+            'success' => true,
+            'message' => "Kode OTP 6 digit telah dikirim ke email {$client->email}. Silakan cek kotak masuk atau folder spam Anda (berlaku 10 menit).",
+            'email' => $client->email,
+            'expires_in_seconds' => 600,
+            'debug_otp' => (config('app.debug') && !app()->environment('production')) ? $otp : null,
+        ]);
+    }
+
+    /**
+     * Step 2 Lupa Password: Verifikasi kode OTP 6 digit dan kembalikan token reset password sekali pakai.
+     */
+    public function verifyPasswordResetOtp(Request $request)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+            'otp' => 'required|digits:6',
+        ], [
+            'email.required' => 'Email wajib diisi.',
+            'email.email' => 'Format alamat email tidak valid.',
+            'otp.required' => 'Kode OTP 6 digit wajib diisi.',
+            'otp.digits' => 'Kode OTP harus terdiri dari tepat 6 digit angka.',
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $inputOtp = trim((string) $validated['otp']);
+        $client = Client::where('email', $email)->first();
+
+        if (!$client || !$client->is_loyalty_member || empty($client->password_reset_otp)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Permintaan OTP tidak ditemukan. Silakan minta kode OTP baru.',
+            ], 422);
+        }
+
+        if (!$client->password_reset_otp_expires_at || $client->password_reset_otp_expires_at->isPast()) {
+            $client->forceFill([
+                'password_reset_otp' => null,
+                'password_reset_otp_expires_at' => null,
+                'password_reset_otp_attempts' => 0,
+            ])->save();
+
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Kode OTP sudah kedaluwarsa. Silakan kirim ulang kode OTP baru.',
+            ], 422);
+        }
+
+        if ((int) $client->password_reset_otp_attempts >= 5) {
+            $client->forceFill([
+                'password_reset_otp' => null,
+                'password_reset_otp_expires_at' => null,
+                'password_reset_otp_attempts' => 0,
+            ])->save();
+
+            return response()->json([
+                'success' => false,
+                'locked' => true,
+                'message' => 'Terlalu banyak percobaan OTP salah. Silakan kirim ulang kode OTP baru.',
+            ], 429);
+        }
+
+        if (!Hash::check($inputOtp, $client->password_reset_otp)) {
+            $attempts = (int) $client->password_reset_otp_attempts + 1;
+            $remaining = max(0, 5 - $attempts);
+            $client->forceFill([
+                'password_reset_otp_attempts' => $attempts,
+            ])->save();
+
+            return response()->json([
+                'success' => false,
+                'remaining_attempts' => $remaining,
+                'message' => $remaining > 0
+                    ? "Kode OTP yang Anda masukkan salah. Sisa percobaan: {$remaining} kali."
+                    : 'Kode OTP salah dan batas percobaan habis. Silakan kirim ulang kode OTP baru.',
+            ], 422);
+        }
+
+        $plainResetToken = Str::random(64);
+
+        $client->forceFill([
+            'password_reset_otp' => null,
+            'password_reset_otp_expires_at' => null,
+            'password_reset_otp_attempts' => 0,
+            'password_reset_token' => hash('sha256', $plainResetToken),
+            'password_reset_token_expires_at' => now()->addMinutes(15),
+        ])->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Kode OTP terverifikasi! Silakan masukkan password baru Anda.',
+            'email' => $client->email,
+            'reset_token' => $plainResetToken,
+        ]);
+    }
+
+    /**
+     * Step 3 Lupa Password: Simpan password baru + konfirmasi setelah OTP terverifikasi.
+     */
+    public function resetPasswordWithOtp(Request $request)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+            'reset_token' => 'required|string|min:32',
+            'password' => 'required|string|min:6|confirmed',
+        ], [
+            'email.required' => 'Email wajib diisi.',
+            'reset_token.required' => 'Sesi verifikasi OTP tidak ditemukan. Silakan ulangi verifikasi OTP.',
+            'password.required' => 'Password baru wajib diisi.',
+            'password.min' => 'Password baru minimal terdiri dari 6 karakter.',
+            'password.confirmed' => 'Konfirmasi password tidak cocok dengan password baru.',
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $client = Client::where('email', $email)->first();
+
+        if (
+            !$client
+            || !$client->is_loyalty_member
+            || empty($client->password_reset_token)
+            || !$client->password_reset_token_expires_at
+            || $client->password_reset_token_expires_at->isPast()
+        ) {
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Sesi reset password sudah kedaluwarsa. Silakan minta kode OTP baru.',
+            ], 422);
+        }
+
+        $hashedIncoming = hash('sha256', (string) $validated['reset_token']);
+        if (!hash_equals((string) $client->password_reset_token, $hashedIncoming)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Token reset password tidak valid. Silakan ulangi proses verifikasi OTP.',
+            ], 422);
+        }
+
+        $updateData = [
+            'password' => $validated['password'],
+            'password_reset_otp' => null,
+            'password_reset_otp_expires_at' => null,
+            'password_reset_otp_attempts' => 0,
+            'password_reset_token' => null,
+            'password_reset_token_expires_at' => null,
+        ];
+
+        // Karena kepemilikan email sudah terverifikasi lewat OTP, aktifkan akun bila sebelumnya belum aktif.
+        if (!$client->is_active) {
+            $updateData['is_active'] = true;
+            $updateData['activated_at'] = $client->activated_at ?? now();
+            $updateData['email_verified_at'] = $client->email_verified_at ?? now();
+            $updateData['activation_token'] = null;
+        }
+
+        $client->update($updateData);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password akun Pelanggan Setia Anda berhasil diperbarui! Silakan masuk menggunakan password baru.',
+            'email' => $client->email,
         ]);
     }
 

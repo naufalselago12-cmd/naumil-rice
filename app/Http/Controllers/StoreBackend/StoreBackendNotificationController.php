@@ -83,6 +83,7 @@ class StoreBackendNotificationController extends Controller
             'cod' => $query->where('type', StoreNotification::TYPE_COD),
             'direct' => $query->where('type', StoreNotification::TYPE_DIRECT),
             'cashier' => $query->where('type', StoreNotification::TYPE_CASHIER),
+            'qris_static' => $query->where('type', StoreNotification::TYPE_QRIS_STATIC),
             'cancel' => $query->where('type', StoreNotification::TYPE_CANCEL),
             'unread' => $query->whereNull('read_at'),
             default => null,
@@ -117,14 +118,17 @@ class StoreBackendNotificationController extends Controller
             'type' => $n->type,
             'event' => $n->event,
             'title' => $n->title,
+            'body' => $n->body,
             'data' => $n->data,
             'is_read' => $n->read_at !== null,
             'created_at' => $n->created_at->toIso8601String(),
             'created_human' => $n->created_at->locale('id')->isoFormat('D MMM YYYY, HH:mm'),
-            'order_url' => route('store.backend.orders.show', [
-                'store_slug' => $store->slug,
-                'order' => $n->order_id,
-            ]),
+            'order_url' => $n->order_id
+                ? route('store.backend.orders.show', [
+                    'store_slug' => $store->slug,
+                    'order' => $n->order_id,
+                ])
+                : null,
         ];
     }
 }

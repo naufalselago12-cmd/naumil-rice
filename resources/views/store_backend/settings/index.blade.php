@@ -440,8 +440,8 @@
                             </div>
                             <div class="p-2 rounded bg-light border small text-muted">
                                 <i class="fa-solid fa-circle-check text-success me-1"></i>
-                                <strong>Panduan Integrasi Webhook:</strong> Buka <strong>Midtrans Dashboard MAP</strong> &rarr; menu <strong>Settings</strong> &rarr; <strong>Configuration</strong> &rarr; tempelkan URL di atas pada kolom <em>Payment Notification URL</em> &rarr; klik <strong>Save Changes</strong>.
-                                Sistem otomatis memvalidasi <em>SHA512 Signature Key</em>, mengubah status pesanan menjadi <strong>LUNAS (Paid)</strong> seketika saat pelanggan menyelesaikan pembayaran di Midtrans!
+                                <strong>Panduan Integrasi Webhook (termasuk QR Static Midtrans):</strong> Buka <strong>Midtrans Dashboard MAP</strong> &rarr; menu <strong>Settings</strong> &rarr; <strong>Configuration</strong> &rarr; tempelkan URL di atas pada kolom <em>Payment Notification URL</em> &rarr; klik <strong>Save Changes</strong>.
+                                Sistem otomatis memvalidasi <em>SHA512 Signature Key</em>, mengubah status pesanan menjadi <strong>LUNAS (Paid)</strong>, sekaligus menangani pembayaran dari <strong>GoPay / QRIS Static Midtrans</strong> (tanpa order transaksi) dan mengirimkan push notifikasi + suara nominal otomatis ke akun <strong>Kasir</strong> dan <strong>Admin Toko</strong> di aplikasi <code>naumil_rice_apps</code>!
                             </div>
                         </div>
 

@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Mail\CustomerActivationMail;
+use App\Mail\CustomerPasswordResetOtpMail;
 use App\Mail\OrderReadyNotificationMail;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
@@ -37,6 +38,35 @@ class CustomerNotificationService
             return true;
         } catch (\Throwable $e) {
             Log::error('Failed to send activation email', [
+                'client_id' => $client->id,
+                'email' => $client->email,
+                'error' => $e->getMessage(),
+            ]);
+            return false;
+        }
+    }
+
+    /**
+     * Send 6-digit password reset OTP email to a loyalty customer
+     */
+    public function sendPasswordResetOtpEmail(Client $client, string $otp): bool
+    {
+        if (empty($client->email)) {
+            Log::info('Skipping password reset OTP email: client has no email', ['client_id' => $client->id]);
+            return false;
+        }
+
+        try {
+            Mail::to($client->email)->send(new CustomerPasswordResetOtpMail($client, $otp));
+
+            Log::info('Password reset OTP email sent successfully', [
+                'client_id' => $client->id,
+                'email' => $client->email,
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Failed to send password reset OTP email', [
                 'client_id' => $client->id,
                 'email' => $client->email,
                 'error' => $e->getMessage(),

@@ -773,7 +773,12 @@
                     </div>
 
                     <div class="mb-3">
-                      <label class="form-label small fw-bold">Password Login <span class="text-danger">*</span></label>
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-bold mb-0">Password Login <span class="text-danger">*</span></label>
+                        <Link :href="'/customer/profile?forgot=1' + (loyaltyLoginForm.email ? '&email=' + encodeURIComponent(loyaltyLoginForm.email) : '')" class="small fw-semibold text-danger text-decoration-none">
+                          Lupa Password?
+                        </Link>
+                      </div>
                       <input type="password" v-model="loyaltyLoginForm.password" class="form-input" placeholder="Password Anda" required />
                     </div>
 

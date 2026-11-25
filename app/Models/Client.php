@@ -23,6 +23,11 @@ class Client extends Model
         'loyalty_points',
         'is_active',
         'activation_token',
+        'password_reset_otp',
+        'password_reset_otp_expires_at',
+        'password_reset_otp_attempts',
+        'password_reset_token',
+        'password_reset_token_expires_at',
         'activated_at',
         'email_verified_at',
         'last_order_at',
@@ -31,12 +36,17 @@ class Client extends Model
     protected $hidden = [
         'password',
         'activation_token',
+        'password_reset_otp',
+        'password_reset_token',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'is_loyalty_member' => 'boolean',
         'loyalty_points' => 'integer',
+        'password_reset_otp_attempts' => 'integer',
+        'password_reset_otp_expires_at' => 'datetime',
+        'password_reset_token_expires_at' => 'datetime',
         'activated_at' => 'datetime',
         'email_verified_at' => 'datetime',
         'last_order_at' => 'datetime',

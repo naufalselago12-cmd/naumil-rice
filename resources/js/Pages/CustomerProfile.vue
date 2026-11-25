@@ -597,8 +597,8 @@
 
           <!-- Auth Box Card -->
           <div class="auth-card-modern shadow-sm">
-            <!-- Modern Segmented Tabs: Login vs Register -->
-            <div class="auth-segmented-tabs mb-4">
+            <!-- Modern Segmented Tabs: Login vs Register (disembunyikan saat mode Lupa Password) -->
+            <div v-if="authTab !== 'forgot'" class="auth-segmented-tabs mb-4">
               <button type="button" 
                       :class="['segmented-tab-btn', authTab === 'login' ? 'active' : '']"
                       @click="authTab = 'login'">
@@ -613,46 +613,69 @@
 
             <!-- SUB-VIEW 1: LOGIN -->
             <div v-if="authTab === 'login'">
-              <div v-if="loginError" class="modern-alert alert-error mb-4">
+              <div v-if="loginSuccessMsg" class="modern-alert alert-success-modern mb-4" role="status" aria-live="polite">
+                <i class="fa-solid fa-circle-check alert-icon"></i>
+                <div class="alert-text">{{ loginSuccessMsg }}</div>
+              </div>
+
+              <div v-if="loginError" class="modern-alert alert-error mb-4" role="alert" aria-live="assertive">
                 <i class="fa-solid fa-triangle-exclamation alert-icon"></i>
                 <div class="alert-text">{{ loginError }}</div>
               </div>
 
-              <form @submit.prevent="submitLogin">
+              <form method="POST" @submit.prevent="submitLogin">
                 <div class="input-group-modern mb-3">
-                  <label class="modern-label">
-                    <span>Email Terdaftar <strong class="text-danger">*</strong></span>
+                  <label for="login-email" class="modern-label">
+                    <span>Email Terdaftar <strong class="text-danger" aria-hidden="true">*</strong></span>
                   </label>
                   <div class="modern-field-wrapper">
-                    <i class="fa-solid fa-envelope field-icon"></i>
-                    <input type="email" 
-                           v-model="loginForm.email" 
-                           class="modern-input" 
-                           placeholder="contoh: naufal@gmail.com" 
+                    <i class="fa-solid fa-envelope field-icon" aria-hidden="true"></i>
+                    <input id="login-email"
+                           name="email"
+                           type="email"
+                           v-model="loginForm.email"
+                           class="modern-input"
+                           autocomplete="username"
+                           spellcheck="false"
+                           enterkeyhint="next"
+                           placeholder="contoh: naufal@gmail.com"
                            required />
                   </div>
                 </div>
 
                 <div class="input-group-modern mb-4">
-                  <label class="modern-label">
-                    <span>Password Login <strong class="text-danger">*</strong></span>
-                  </label>
+                  <div class="modern-label">
+                    <label for="login-password" class="mb-0">
+                      <span>Password Login <strong class="text-danger" aria-hidden="true">*</strong></span>
+                    </label>
+                    <button type="button" class="forgot-link-btn" @click="openForgotPassword">
+                      Lupa Password?
+                    </button>
+                  </div>
                   <div class="modern-field-wrapper">
-                    <i class="fa-solid fa-lock field-icon"></i>
-                    <input :type="showPassword ? 'text' : 'password'" 
-                           v-model="loginForm.password" 
-                           class="modern-input has-toggle" 
-                           placeholder="Masukkan password Anda" 
+                    <i class="fa-solid fa-lock field-icon" aria-hidden="true"></i>
+                    <input id="login-password"
+                           name="password"
+                           :type="showPassword ? 'text' : 'password'"
+                           v-model="loginForm.password"
+                           class="modern-input has-toggle"
+                           autocomplete="current-password"
+                           enterkeyhint="done"
+                           placeholder="Masukkan password Anda"
                            required />
-                    <button type="button" class="field-toggle-btn" @click="showPassword = !showPassword" tabindex="-1">
-                      <i :class="['fa-solid', showPassword ? 'fa-eye-slash' : 'fa-eye']"></i>
+                    <button type="button"
+                            class="field-toggle-btn"
+                            :aria-pressed="showPassword ? 'true' : 'false'"
+                            :aria-label="showPassword ? 'Sembunyikan password' : 'Tampilkan password'"
+                            @click="showPassword = !showPassword">
+                      <i :class="['fa-solid', showPassword ? 'fa-eye-slash' : 'fa-eye']" aria-hidden="true"></i>
                     </button>
                   </div>
                 </div>
 
                 <button type="submit" class="btn-modern-submit" :disabled="loggingIn">
-                  <i v-if="loggingIn" class="fa-solid fa-spinner fa-spin"></i>
-                  <i v-else class="fa-solid fa-right-to-bracket"></i>
+                  <i v-if="loggingIn" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  <i v-else class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
                   <span>{{ loggingIn ? 'Memverifikasi Akun...' : 'Masuk ke Akun Pelanggan Setia' }}</span>
                 </button>
               </form>
@@ -664,6 +687,280 @@
                   <i v-if="resendingActivation" class="fa-solid fa-spinner fa-spin me-1"></i>
                   <i v-else class="fa-solid fa-envelope me-1"></i>
                   <span>Kirim Ulang Link Aktivasi</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- SUB-VIEW 1B: FORGOT PASSWORD (EMAIL -> OTP -> RESET PASSWORD) -->
+            <div v-else-if="authTab === 'forgot'" class="forgot-password-flow">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                <button type="button" class="btn-back-login" @click="closeForgotPassword">
+                  <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+                  <span>Kembali ke Login</span>
+                </button>
+                <span class="forgot-step-pill" v-if="forgotStep <= 3">Langkah {{ forgotStep }} dari 3</span>
+              </div>
+
+              <div class="text-center mb-3">
+                <div class="forgot-icon-bubble mx-auto mb-2" aria-hidden="true">
+                  <i :class="[
+                    'fa-solid fa-lg',
+                    forgotStep === 1 ? 'fa-key' :
+                    forgotStep === 2 ? 'fa-shield-halved' :
+                    forgotStep === 3 ? 'fa-lock-open' : 'fa-circle-check'
+                  ]"></i>
+                </div>
+                <h3 id="forgot-heading" ref="forgotHeadingRef" tabindex="-1" class="fw-bold fs-4 mb-1 text-dark forgot-heading-focus">
+                  {{
+                    forgotStep === 1 ? 'Lupa Password Akun' :
+                    forgotStep === 2 ? 'Verifikasi Kode OTP' :
+                    forgotStep === 3 ? 'Buat Password Baru' :
+                    'Password Berhasil Diperbarui!'
+                  }}
+                </h3>
+                <p class="text-muted small mb-0">
+                  {{
+                    forgotStep === 1 ? 'Masukkan email Pelanggan Setia yang terdaftar untuk menerima kode OTP 6 digit.' :
+                    forgotStep === 2 ? 'Masukkan 6 digit kode OTP yang telah kami kirim ke email Anda.' :
+                    forgotStep === 3 ? 'Kode OTP terverifikasi. Silakan buat password baru dan konfirmasi password Anda.' :
+                    'Akun Pelanggan Setia Anda sudah siap digunakan dengan password baru.'
+                  }}
+                </p>
+              </div>
+
+              <!-- Progress Tracker -->
+              <nav v-if="forgotStep <= 3" aria-label="Tahapan reset password" class="mb-4">
+                <ol class="forgot-stepper">
+                  <li :class="['stepper-item', forgotStep === 1 ? 'is-active' : (forgotStep > 1 ? 'is-done' : '')]"
+                      :aria-current="forgotStep === 1 ? 'step' : undefined">
+                    <span class="stepper-num" aria-hidden="true">
+                      <i v-if="forgotStep > 1" class="fa-solid fa-check"></i>
+                      <span v-else>1</span>
+                    </span>
+                    <span class="stepper-label">Email</span>
+                  </li>
+                  <li :class="['stepper-item', forgotStep === 2 ? 'is-active' : (forgotStep > 2 ? 'is-done' : '')]"
+                      :aria-current="forgotStep === 2 ? 'step' : undefined">
+                    <span class="stepper-num" aria-hidden="true">
+                      <i v-if="forgotStep > 2" class="fa-solid fa-check"></i>
+                      <span v-else>2</span>
+                    </span>
+                    <span class="stepper-label">Kode OTP</span>
+                  </li>
+                  <li :class="['stepper-item', forgotStep === 3 ? 'is-active' : '']"
+                      :aria-current="forgotStep === 3 ? 'step' : undefined">
+                    <span class="stepper-num" aria-hidden="true">3</span>
+                    <span class="stepper-label">Reset Password</span>
+                  </li>
+                </ol>
+              </nav>
+
+              <!-- Alert Banner -->
+              <div v-if="forgotError" class="modern-alert alert-error mb-3" role="alert" aria-live="assertive">
+                <i class="fa-solid fa-triangle-exclamation alert-icon" aria-hidden="true"></i>
+                <div class="alert-text">{{ forgotError }}</div>
+              </div>
+              <div v-if="forgotInfo && forgotStep < 4" class="modern-alert alert-info-modern mb-3" role="status" aria-live="polite">
+                <i class="fa-solid fa-envelope-circle-check alert-icon" aria-hidden="true"></i>
+                <div class="alert-text">{{ forgotInfo }}</div>
+              </div>
+
+              <!-- STEP 1: INPUT EMAIL & KIRIM OTP -->
+              <form v-if="forgotStep === 1" method="POST" @submit.prevent="submitForgotSendOtp" aria-labelledby="forgot-heading">
+                <div class="input-group-modern mb-4">
+                  <label for="forgot-email" class="modern-label">
+                    <span>Email Pelanggan Setia <strong class="text-danger" aria-hidden="true">*</strong></span>
+                  </label>
+                  <span id="forgot-email-hint" class="field-hint-above">
+                    Format: nama@email.com (sesuai email saat mendaftar Pelanggan Setia).
+                  </span>
+                  <div class="modern-field-wrapper">
+                    <i class="fa-solid fa-envelope field-icon" aria-hidden="true"></i>
+                    <input id="forgot-email"
+                           ref="forgotEmailInputRef"
+                           name="email"
+                           type="email"
+                           v-model="forgotForm.email"
+                           class="modern-input modern-input-accessible"
+                           autocomplete="username"
+                           spellcheck="false"
+                           enterkeyhint="next"
+                           aria-describedby="forgot-email-hint"
+                           :aria-invalid="forgotError ? 'true' : 'false'"
+                           placeholder="contoh: naufal@gmail.com"
+                           required />
+                  </div>
+                </div>
+
+                <button type="submit" class="btn-modern-submit" :disabled="forgotSendingOtp">
+                  <i v-if="forgotSendingOtp" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  <i v-else class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                  <span>{{ forgotSendingOtp ? 'Mengirim Kode OTP...' : 'Kirim Kode OTP ke Email' }}</span>
+                </button>
+              </form>
+
+              <!-- STEP 2: MASUKKAN KODE OTP 6 DIGIT -->
+              <form v-else-if="forgotStep === 2" method="POST" @submit.prevent="submitForgotVerifyOtp" aria-labelledby="forgot-heading">
+                <div class="forgot-email-chip mb-3">
+                  <div>
+                    <small class="text-muted d-block">Kode OTP dikirim ke:</small>
+                    <strong class="text-dark">{{ forgotForm.email }}</strong>
+                  </div>
+                  <button type="button" class="btn-change-email" @click="goBackToForgotEmail">
+                    Ganti Email
+                  </button>
+                </div>
+
+                <div class="input-group-modern mb-4">
+                  <label for="forgot-otp" class="modern-label">
+                    <span>Kode OTP (6 Digit Angka) <strong class="text-danger" aria-hidden="true">*</strong></span>
+                  </label>
+                  <span id="forgot-otp-hint" class="field-hint-above">
+                    Masukkan tepat 6 digit angka dari email. Kode berlaku selama 10 menit.
+                  </span>
+                  <div class="modern-field-wrapper">
+                    <i class="fa-solid fa-key field-icon" aria-hidden="true"></i>
+                    <input id="forgot-otp"
+                           ref="forgotOtpInputRef"
+                           name="otp"
+                           type="text"
+                           inputmode="numeric"
+                           autocomplete="one-time-code"
+                           autocorrect="off"
+                           autocapitalize="none"
+                           spellcheck="false"
+                           pattern="\d{6}"
+                           maxlength="6"
+                           enterkeyhint="next"
+                           :value="forgotForm.otp"
+                           @input="handleForgotOtpInput"
+                           class="modern-input modern-input-accessible otp-single-input"
+                           aria-describedby="forgot-otp-hint"
+                           :aria-invalid="forgotError ? 'true' : 'false'"
+                           placeholder="000000"
+                           required />
+                  </div>
+                </div>
+
+                <button type="submit" class="btn-modern-submit mb-3" :disabled="forgotVerifyingOtp">
+                  <i v-if="forgotVerifyingOtp" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  <i v-else class="fa-solid fa-shield-check" aria-hidden="true"></i>
+                  <span>{{ forgotVerifyingOtp ? 'Memverifikasi OTP...' : 'Verifikasi Kode OTP' }}</span>
+                </button>
+
+                <div class="text-center">
+                  <span class="small text-muted d-block mb-2">Belum menerima email kode OTP? Periksa juga folder Spam.</span>
+                  <button type="button"
+                          class="btn-resend-link"
+                          :disabled="forgotSendingOtp || forgotResendCooldown > 0"
+                          @click="resendForgotOtp">
+                    <i v-if="forgotSendingOtp" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                    <i v-else class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                    <span v-if="forgotResendCooldown > 0">Kirim Ulang OTP ({{ forgotResendCooldown }}d)</span>
+                    <span v-else>Kirim Ulang Kode OTP</span>
+                  </button>
+                </div>
+              </form>
+
+              <!-- STEP 3: RESET PASSWORD & KONFIRMASI PASSWORD -->
+              <form v-else-if="forgotStep === 3" method="POST" @submit.prevent="submitForgotResetPassword" aria-labelledby="forgot-heading">
+                <input type="email" name="username" autocomplete="username" :value="forgotForm.email" class="visually-hidden" tabindex="-1" aria-hidden="true" readonly />
+
+                <div class="input-group-modern mb-3">
+                  <label for="forgot-new-password" class="modern-label">
+                    <span>Password Baru <strong class="text-danger" aria-hidden="true">*</strong></span>
+                  </label>
+                  <span id="forgot-password-hint" class="field-hint-above">
+                    Minimal 6 karakter. Anda dapat menempelkan (paste) password dari pengelola sandi.
+                  </span>
+                  <div class="modern-field-wrapper">
+                    <i class="fa-solid fa-lock field-icon" aria-hidden="true"></i>
+                    <input id="forgot-new-password"
+                           ref="forgotNewPasswordInputRef"
+                           name="password"
+                           :type="showForgotNewPass ? 'text' : 'password'"
+                           v-model="forgotForm.password"
+                           @blur="forgotPasswordTouched = true"
+                           @input="forgotError = ''"
+                           class="modern-input modern-input-accessible has-toggle"
+                           :class="{ 'is-field-invalid': forgotPasswordTooShort }"
+                           autocomplete="new-password"
+                           minlength="6"
+                           enterkeyhint="next"
+                           :aria-describedby="forgotPasswordTooShort ? 'forgot-password-hint forgot-password-error' : 'forgot-password-hint'"
+                           :aria-invalid="forgotPasswordTooShort ? 'true' : 'false'"
+                           placeholder="Minimal 6 karakter"
+                           required />
+                    <button type="button"
+                            class="field-toggle-btn"
+                            :aria-pressed="showForgotNewPass ? 'true' : 'false'"
+                            :aria-label="showForgotNewPass ? 'Sembunyikan password baru' : 'Tampilkan password baru'"
+                            @click="showForgotNewPass = !showForgotNewPass">
+                      <i :class="['fa-solid', showForgotNewPass ? 'fa-eye-slash' : 'fa-eye']" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                  <div v-if="forgotPasswordTooShort" id="forgot-password-error" class="field-error-inline">
+                    <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                    <span>Password baru minimal harus terdiri dari 6 karakter.</span>
+                  </div>
+                </div>
+
+                <div class="input-group-modern mb-4">
+                  <label for="forgot-confirm-password" class="modern-label">
+                    <span>Konfirmasi Password Baru <strong class="text-danger" aria-hidden="true">*</strong></span>
+                  </label>
+                  <span id="forgot-confirm-hint" class="field-hint-above">
+                    Ketik ulang password baru yang sama persis untuk memastikan tidak ada salah ketik.
+                  </span>
+                  <div class="modern-field-wrapper">
+                    <i class="fa-solid fa-lock field-icon" aria-hidden="true"></i>
+                    <input id="forgot-confirm-password"
+                           name="password_confirmation"
+                           :type="showForgotConfirmPass ? 'text' : 'password'"
+                           v-model="forgotForm.password_confirmation"
+                           @blur="forgotConfirmTouched = true"
+                           @input="forgotError = ''"
+                           class="modern-input modern-input-accessible has-toggle"
+                           :class="{ 'is-field-invalid': forgotPasswordMismatch }"
+                           autocomplete="new-password"
+                           minlength="6"
+                           enterkeyhint="done"
+                           :aria-describedby="forgotPasswordMismatch ? 'forgot-confirm-hint forgot-confirm-error' : 'forgot-confirm-hint'"
+                           :aria-invalid="forgotPasswordMismatch ? 'true' : 'false'"
+                           placeholder="Ulangi password baru Anda"
+                           required />
+                    <button type="button"
+                            class="field-toggle-btn"
+                            :aria-pressed="showForgotConfirmPass ? 'true' : 'false'"
+                            :aria-label="showForgotConfirmPass ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'"
+                            @click="showForgotConfirmPass = !showForgotConfirmPass">
+                      <i :class="['fa-solid', showForgotConfirmPass ? 'fa-eye-slash' : 'fa-eye']" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                  <div v-if="forgotPasswordMismatch" id="forgot-confirm-error" class="field-error-inline">
+                    <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                    <span>Konfirmasi password belum cocok dengan password baru di atas.</span>
+                  </div>
+                </div>
+
+                <button type="submit" class="btn-modern-submit" :disabled="forgotResetting">
+                  <i v-if="forgotResetting" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  <i v-else class="fa-solid fa-check-double" aria-hidden="true"></i>
+                  <span>{{ forgotResetting ? 'Menyimpan Password Baru...' : 'Simpan Password Baru' }}</span>
+                </button>
+              </form>
+
+              <!-- STEP 4: BERHASIL RESET PASSWORD -->
+              <div v-else class="verification-success-box text-center p-4 rounded-4 bg-success-subtle border border-success">
+                <div class="success-icon-bubble mx-auto mb-3">
+                  <i class="fa-solid fa-circle-check text-success fa-2x" aria-hidden="true"></i>
+                </div>
+                <p class="small text-muted mb-4">
+                  {{ forgotInfo || 'Password akun Pelanggan Setia Anda telah berhasil diubah. Silakan masuk menggunakan password baru.' }}
+                </p>
+                <button type="button" class="btn-modern-submit" @click="finishForgotToLogin">
+                  <i class="fa-solid fa-right-to-bracket me-1" aria-hidden="true"></i>
+                  <span>Masuk dengan Password Baru</span>
                 </button>
               </div>
             </div>
@@ -820,7 +1117,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
 import axios from 'axios'
 import AppLayout from '@/Layouts/AppLayout.vue'
@@ -848,9 +1145,10 @@ const isLoggedIn = computed(() => !!customer.value && !!customer.value.id)
 const activeTab = ref('points')
 
 // Guest Portal Auth Tabs
-const authTab = ref('login') // 'login' or 'register'
+const authTab = ref('login') // 'login', 'register', or 'forgot'
 const loggingIn = ref(false)
 const loginError = ref('')
+const loginSuccessMsg = ref('')
 const showResendActivation = ref(false)
 const resendingActivation = ref(false)
 
@@ -861,6 +1159,250 @@ const loginForm = ref({
 
 const showPassword = ref(false)
 const showRegPassword = ref(false)
+
+// Forgot Password OTP Flow State
+const forgotStep = ref(1) // 1: email, 2: otp, 3: reset password, 4: done
+const forgotSendingOtp = ref(false)
+const forgotVerifyingOtp = ref(false)
+const forgotResetting = ref(false)
+const forgotError = ref('')
+const forgotInfo = ref('')
+const forgotResendCooldown = ref(0)
+let forgotCooldownTimer = null
+
+const showForgotNewPass = ref(false)
+const showForgotConfirmPass = ref(false)
+const forgotPasswordTouched = ref(false)
+const forgotConfirmTouched = ref(false)
+
+const forgotHeadingRef = ref(null)
+const forgotEmailInputRef = ref(null)
+const forgotOtpInputRef = ref(null)
+const forgotNewPasswordInputRef = ref(null)
+
+const forgotForm = ref({
+  email: '',
+  otp: '',
+  reset_token: '',
+  password: '',
+  password_confirmation: ''
+})
+
+const forgotPasswordTooShort = computed(() => {
+  return forgotPasswordTouched.value && forgotForm.value.password.length > 0 && forgotForm.value.password.length < 6
+})
+
+const forgotPasswordMismatch = computed(() => {
+  return forgotConfirmTouched.value &&
+    forgotForm.value.password_confirmation.length > 0 &&
+    forgotForm.value.password !== forgotForm.value.password_confirmation
+})
+
+const startForgotCooldown = (seconds = 60) => {
+  if (forgotCooldownTimer) clearInterval(forgotCooldownTimer)
+  forgotResendCooldown.value = seconds
+  forgotCooldownTimer = setInterval(() => {
+    if (forgotResendCooldown.value <= 1) {
+      forgotResendCooldown.value = 0
+      clearInterval(forgotCooldownTimer)
+      forgotCooldownTimer = null
+    } else {
+      forgotResendCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+const focusStepTarget = async (step) => {
+  await nextTick()
+  if (step === 1 && forgotEmailInputRef.value) {
+    forgotEmailInputRef.value.focus()
+  } else if (step === 2 && forgotOtpInputRef.value) {
+    forgotOtpInputRef.value.focus()
+  } else if (step === 3 && forgotNewPasswordInputRef.value) {
+    forgotNewPasswordInputRef.value.focus()
+  } else if (forgotHeadingRef.value) {
+    forgotHeadingRef.value.focus()
+  }
+}
+
+const openForgotPassword = () => {
+  forgotError.value = ''
+  forgotInfo.value = ''
+  loginError.value = ''
+  loginSuccessMsg.value = ''
+  forgotStep.value = 1
+  forgotPasswordTouched.value = false
+  forgotConfirmTouched.value = false
+  forgotForm.value = {
+    email: loginForm.value.email || forgotForm.value.email || '',
+    otp: '',
+    reset_token: '',
+    password: '',
+    password_confirmation: ''
+  }
+  authTab.value = 'forgot'
+  focusStepTarget(1)
+}
+
+const closeForgotPassword = () => {
+  forgotError.value = ''
+  forgotInfo.value = ''
+  authTab.value = 'login'
+}
+
+const goBackToForgotEmail = () => {
+  forgotError.value = ''
+  forgotInfo.value = ''
+  forgotForm.value.otp = ''
+  forgotStep.value = 1
+  focusStepTarget(1)
+}
+
+const handleForgotOtpInput = (event) => {
+  const digits = String(event.target.value || '').replace(/\D/g, '').slice(0, 6)
+  forgotForm.value.otp = digits
+  if (event.target.value !== digits) {
+    event.target.value = digits
+  }
+  forgotError.value = ''
+}
+
+const submitForgotSendOtp = async () => {
+  const email = (forgotForm.value.email || '').trim()
+  if (!email) {
+    forgotError.value = 'Mohon masukkan alamat email yang terdaftar.'
+    return
+  }
+
+  try {
+    forgotSendingOtp.value = true
+    forgotError.value = ''
+    forgotInfo.value = ''
+
+    const res = await axios.post('/api/v1/customer/forgot-password/send-otp', { email })
+    if (res.data?.success) {
+      forgotForm.value.email = res.data.email || email
+      forgotForm.value.otp = ''
+      forgotInfo.value = res.data.message || 'Kode OTP 6 digit telah dikirim ke email Anda.'
+      forgotStep.value = 2
+      startForgotCooldown(60)
+      focusStepTarget(2)
+    }
+  } catch (err) {
+    forgotError.value = err.response?.data?.message || 'Gagal mengirim kode OTP. Periksa email Anda dan coba lagi.'
+  } finally {
+    forgotSendingOtp.value = false
+  }
+}
+
+const resendForgotOtp = async () => {
+  if (forgotResendCooldown.value > 0 || forgotSendingOtp.value) return
+  try {
+    forgotSendingOtp.value = true
+    forgotError.value = ''
+    const res = await axios.post('/api/v1/customer/forgot-password/send-otp', {
+      email: forgotForm.value.email
+    })
+    if (res.data?.success) {
+      forgotForm.value.otp = ''
+      forgotInfo.value = res.data.message || 'Kode OTP baru telah dikirim ulang ke email Anda.'
+      startForgotCooldown(60)
+      focusStepTarget(2)
+    }
+  } catch (err) {
+    forgotError.value = err.response?.data?.message || 'Gagal mengirim ulang kode OTP.'
+  } finally {
+    forgotSendingOtp.value = false
+  }
+}
+
+const submitForgotVerifyOtp = async () => {
+  const otp = (forgotForm.value.otp || '').replace(/\D/g, '')
+  if (otp.length !== 6) {
+    forgotError.value = 'Kode OTP harus terdiri dari tepat 6 digit angka.'
+    forgotOtpInputRef.value?.focus()
+    return
+  }
+
+  try {
+    forgotVerifyingOtp.value = true
+    forgotError.value = ''
+    forgotInfo.value = ''
+
+    const res = await axios.post('/api/v1/customer/forgot-password/verify-otp', {
+      email: forgotForm.value.email,
+      otp
+    })
+
+    if (res.data?.success && res.data?.reset_token) {
+      forgotForm.value.reset_token = res.data.reset_token
+      forgotForm.value.password = ''
+      forgotForm.value.password_confirmation = ''
+      forgotPasswordTouched.value = false
+      forgotConfirmTouched.value = false
+      forgotInfo.value = res.data.message || 'Kode OTP terverifikasi! Silakan buat password baru Anda.'
+      forgotStep.value = 3
+      focusStepTarget(3)
+    }
+  } catch (err) {
+    forgotError.value = err.response?.data?.message || 'Kode OTP tidak valid atau sudah kedaluwarsa.'
+    forgotOtpInputRef.value?.focus()
+  } finally {
+    forgotVerifyingOtp.value = false
+  }
+}
+
+const submitForgotResetPassword = async () => {
+  forgotPasswordTouched.value = true
+  forgotConfirmTouched.value = true
+  forgotError.value = ''
+
+  if ((forgotForm.value.password || '').length < 6) {
+    forgotError.value = 'Password baru minimal harus terdiri dari 6 karakter.'
+    forgotNewPasswordInputRef.value?.focus()
+    return
+  }
+
+  if (forgotForm.value.password !== forgotForm.value.password_confirmation) {
+    forgotError.value = 'Konfirmasi password tidak cocok dengan password baru.'
+    return
+  }
+
+  try {
+    forgotResetting.value = true
+    const res = await axios.post('/api/v1/customer/forgot-password/reset', {
+      email: forgotForm.value.email,
+      reset_token: forgotForm.value.reset_token,
+      password: forgotForm.value.password,
+      password_confirmation: forgotForm.value.password_confirmation
+    })
+
+    if (res.data?.success) {
+      forgotInfo.value = res.data.message || 'Password berhasil diperbarui!'
+      forgotStep.value = 4
+      focusStepTarget(4)
+    }
+  } catch (err) {
+    forgotError.value = err.response?.data?.message || 'Gagal memperbarui password. Silakan coba lagi.'
+    if (err.response?.data?.expired) {
+      forgotStep.value = 1
+      focusStepTarget(1)
+    }
+  } finally {
+    forgotResetting.value = false
+  }
+}
+
+const finishForgotToLogin = () => {
+  loginForm.value.email = forgotForm.value.email
+  loginForm.value.password = ''
+  loginError.value = ''
+  loginSuccessMsg.value = 'Password berhasil diubah. Silakan masuk menggunakan password baru Anda.'
+  forgotStep.value = 1
+  forgotError.value = ''
+  forgotInfo.value = ''
+  authTab.value = 'login'
+}
 
 const registering = ref(false)
 const regError = ref('')
@@ -1215,6 +1757,22 @@ onMounted(() => {
     syncCustomerData(props.initialClient)
   } else {
     fetchProfileData()
+    // Jika dibuka dari tautan ?forgot=1 (mis. dari modal login StoreFront / Campaign)
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('forgot') === '1') {
+      const prefillEmail = params.get('email') || ''
+      if (prefillEmail) {
+        loginForm.value.email = prefillEmail
+      }
+      openForgotPassword()
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  if (forgotCooldownTimer) {
+    clearInterval(forgotCooldownTimer)
+    forgotCooldownTimer = null
   }
 })
 </script>
@@ -1832,6 +2390,240 @@ onMounted(() => {
 .cp-input:focus {
   border-color: #e11d48;
   box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.12);
+}
+
+/* ======================================================== */
+/* 7. FORGOT PASSWORD OTP FLOW STYLES                       */
+/* ======================================================== */
+.forgot-link-btn {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #be123c;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.forgot-link-btn:hover {
+  color: #881337;
+  text-decoration: underline;
+}
+
+.forgot-link-btn:focus-visible,
+.btn-back-login:focus-visible,
+.btn-change-email:focus-visible,
+.field-toggle-btn:focus-visible {
+  outline: 2px solid #be123c;
+  outline-offset: 2px;
+}
+
+.btn-back-login {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  padding: 0.5rem 0.9rem;
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.btn-back-login:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.forgot-step-pill {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #be123c;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.forgot-icon-bubble {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+  color: #be123c;
+  border: 1.5px solid #fecdd3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.forgot-heading-focus:focus {
+  outline: none;
+}
+
+.forgot-stepper {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.stepper-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0.55rem 0.65rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.stepper-item.is-active {
+  background: #fff1f2;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+.stepper-item.is-done {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.stepper-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stepper-item.is-active .stepper-num {
+  background: #be123c;
+  color: #ffffff;
+}
+
+.stepper-item.is-done .stepper-num {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.forgot-email-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+}
+
+.btn-change-email {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #be123c;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.45rem 0.8rem;
+  min-height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-change-email:hover {
+  background: #fff1f2;
+  border-color: #fda4af;
+}
+
+.field-hint-above {
+  display: block;
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-bottom: 0.4rem;
+  line-height: 1.35;
+}
+
+.modern-input-accessible {
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+}
+
+.modern-input-accessible:is(:user-invalid, .is-field-invalid) {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+}
+
+.modern-input-accessible:user-valid {
+  border-color: #16a34a;
+}
+
+.otp-single-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.45em;
+  text-align: center;
+  padding-inline-end: 1.1rem;
+}
+
+.field-error-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.alert-info-modern {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+.alert-success-modern {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 576px) {
+  .stepper-label {
+    font-size: 0.72rem;
+  }
 }
 
 @media (max-width: 768px) {
