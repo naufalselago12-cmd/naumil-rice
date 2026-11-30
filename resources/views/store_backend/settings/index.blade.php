@@ -3,13 +3,26 @@
 @section('title', 'Pengaturan Pembayaran & Cabang - ' . $store->name)
 
 @section('content')
+@php
+    $branchFrontendUrl = $branchFrontendUrl ?? url('/' . ($store->slug ?: $store->code));
+    $branchQrPngUrl = route('store.backend.settings.branchQr', ['store_slug' => $store->slug, 'format' => 'png', 'size' => 1000]);
+    $branchQrDownloadPngUrl = route('store.backend.settings.branchQr', ['store_slug' => $store->slug, 'format' => 'png', 'size' => 1000, 'download' => 1]);
+    $branchQrDownloadSvgUrl = route('store.backend.settings.branchQr', ['store_slug' => $store->slug, 'format' => 'svg', 'size' => 1000, 'download' => 1]);
+    $branchQrPrintUrl = route('store.backend.settings.branchQrPrint', ['store_slug' => $store->slug]);
+@endphp
+
 <div class="mb-4">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
         <div>
             <h2 class="fw-bold mb-1 text-dark">Pengaturan Cabang: {{ $store->name }}</h2>
             <p class="text-muted mb-0">Atur profil operasional cabang serta pilih metode pembayaran wajib (QRIS Statik atau Payment Gateway Mayar.id).</p>
         </div>
-        <span class="badge bg-primary px-3 py-2 font-mono fs-6">{{ $store->code }}</span>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-danger fw-semibold shadow-sm" data-open-branch-qr>
+                <i class="fa-solid fa-qrcode me-1"></i> Generate QR Code Cabang
+            </button>
+            <span class="badge bg-primary px-3 py-2 font-mono fs-6">{{ $store->code }}</span>
+        </div>
     </div>
 </div>
 
@@ -79,6 +92,31 @@
                                 <small class="text-muted text-truncate" style="max-width: 250px;">{{ $store->logo }}</small>
                             </div>
                         @endif
+                    </div>
+                </div>
+
+                <!-- QR Code Frontend Store Cabang -->
+                <div class="mt-4 p-3 rounded-3 border bg-light d-flex align-items-center justify-content-between flex-wrap gap-3">
+                    <div class="d-flex align-items-center gap-3" style="min-width: 0;">
+                        <img src="{{ asset('images/qr-branch-logo.png') }}" alt="Logo Naumil Rice Bowl" class="rounded-circle border bg-white p-1 shadow-sm flex-shrink-0" style="width: 52px; height: 52px; object-fit: contain;">
+                        <div style="min-width: 0;">
+                            <div class="fw-bold text-dark d-flex align-items-center gap-2 flex-wrap">
+                                <span><i class="fa-solid fa-qrcode text-danger me-1"></i> QR Code Frontend Store Cabang</span>
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Logo Tengah Tersemat</span>
+                            </div>
+                            <small class="text-muted d-block mt-1">
+                                Scan QR Code ini untuk langsung membuka halaman pemesanan frontend cabang:
+                                <a href="{{ $branchFrontendUrl }}" target="_blank" rel="noopener noreferrer" class="font-mono fw-semibold text-decoration-none">{{ $branchFrontendUrl }}</a>
+                            </small>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <button type="button" class="btn btn-danger btn-sm fw-bold px-3 py-2 shadow-sm" id="btnGenerateBranchQr" data-open-branch-qr>
+                            <i class="fa-solid fa-qrcode me-1"></i> Generate QR Code Cabang
+                        </button>
+                        <a href="{{ $branchFrontendUrl }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm fw-semibold py-2">
+                            <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Buka Frontend
+                        </a>
                     </div>
                 </div>
             </div>
@@ -1040,6 +1078,105 @@
     </div>
 </div>
 
+<!-- MODAL DIALOG: GENERATE QR CODE FRONTEND CABANG (Native <dialog> with closedby="any") -->
+<dialog id="branchQrDialog" class="branch-qr-dialog" closedby="any" aria-labelledby="branchQrDialogTitle">
+    <div class="branch-qr-dialog-header">
+        <div class="d-flex align-items-center gap-2" style="min-width: 0;">
+            <img src="{{ asset('images/qr-branch-logo.png') }}" alt="" width="34" height="34" class="rounded-circle bg-white border p-1 flex-shrink-0">
+            <div style="min-width: 0;">
+                <h1 id="branchQrDialogTitle" class="branch-qr-dialog-title text-truncate">QR Code Cabang: {{ $store->name }}</h1>
+                <div class="small text-muted">Scan QR untuk langsung masuk ke Frontend Store Cabang</div>
+            </div>
+        </div>
+        <form method="dialog" class="ms-2 flex-shrink-0">
+            <button type="submit" value="close" class="btn-close" aria-label="Tutup dialog QR Code Cabang"></button>
+        </form>
+    </div>
+
+    <div class="branch-qr-dialog-body">
+        <div class="branch-qr-preview-box">
+            <div id="branchQrLoading" class="py-5 text-muted">
+                <div class="spinner-border text-danger mb-2" role="status" aria-hidden="true"></div>
+                <div class="small fw-semibold">Membuat QR Code Cabang...</div>
+            </div>
+
+            <img id="branchQrPreviewImg"
+                 src=""
+                 data-src="{{ $branchQrPngUrl }}"
+                 alt="QR Code Frontend {{ $store->name }}"
+                 width="300"
+                 height="300"
+                 class="img-fluid rounded-3 d-none"
+                 style="max-width: 280px; width: 100%; height: auto;">
+
+            <div id="branchQrError" class="py-4 text-danger d-none">
+                <i class="fa-solid fa-triangle-exclamation fa-2x mb-2"></i>
+                <div class="small fw-semibold mb-2">Gagal memuat pratinjau QR Code.</div>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="btnRetryBranchQr">
+                    <i class="fa-solid fa-rotate-right me-1"></i> Coba Lagi
+                </button>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-center flex-wrap gap-2 mt-2 mb-3">
+            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                <i class="fa-solid fa-shield-check me-1"></i> ECC Level H (30%)
+            </span>
+            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                <i class="fa-solid fa-image me-1"></i> Logo Naumil Rice Bowl Tersemat
+            </span>
+        </div>
+
+        <div class="text-start mb-3">
+            <label for="branchQrUrlInput" class="form-label small fw-bold text-dark mb-1">
+                <i class="fa-solid fa-link text-primary me-1"></i> Tujuan Scan (URL Frontend Store Cabang):
+            </label>
+            <div class="input-group input-group-sm">
+                <input type="text" id="branchQrUrlInput" class="form-control font-mono bg-light" readonly value="{{ $branchFrontendUrl }}">
+                <button type="button" class="btn btn-outline-primary fw-semibold" id="btnCopyBranchQrUrl">
+                    <i class="fa-solid fa-copy me-1"></i> Salin
+                </button>
+                <a href="{{ $branchFrontendUrl }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary" title="Buka Frontend Store Cabang">
+                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                </a>
+            </div>
+            <div id="branchQrCopyFeedback" class="small text-success fw-semibold mt-1" aria-live="polite" style="min-height: 18px;"></div>
+        </div>
+
+        <div class="row g-2">
+            <div class="col-sm-6">
+                <a href="{{ $branchQrDownloadPngUrl }}" class="btn btn-danger w-100 fw-bold shadow-sm" autofocus>
+                    <i class="fa-solid fa-download me-1"></i> Download PNG (HD)
+                </a>
+            </div>
+            <div class="col-sm-6">
+                <a href="{{ $branchQrPrintUrl }}" target="_blank" rel="noopener noreferrer" class="btn btn-dark w-100 fw-bold shadow-sm">
+                    <i class="fa-solid fa-print me-1"></i> Cetak Poster QR
+                </a>
+            </div>
+            <div class="col-sm-6">
+                <a href="{{ $branchQrDownloadSvgUrl }}" class="btn btn-outline-primary w-100 btn-sm fw-semibold">
+                    <i class="fa-solid fa-bezier-curve me-1"></i> Download SVG (Vektor)
+                </a>
+            </div>
+            <div class="col-sm-6">
+                <button type="button" class="btn btn-outline-secondary w-100 btn-sm fw-semibold" id="btnRegenerateBranchQr">
+                    <i class="fa-solid fa-rotate me-1"></i> Generate Ulang QR
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="branch-qr-dialog-footer">
+        <span class="small text-muted">
+            <i class="fa-solid fa-circle-info me-1"></i> Kode cabang: <strong class="font-mono text-dark">{{ $store->code }}</strong>
+        </span>
+        <form method="dialog">
+            <button type="submit" value="close" class="btn btn-outline-secondary btn-sm fw-semibold px-3">Tutup</button>
+        </form>
+    </div>
+</dialog>
+
 <script>
 function togglePaymentSection(type) {
     const sectionQris = document.getElementById('section_qris_static');
@@ -1992,6 +2129,111 @@ async function testMayarSpecific(env) {
             $box.removeClass('alert-info').addClass('alert-danger').html('<i class="fa-solid fa-circle-xmark me-1"></i> ' + err.message);
         }
     };
+
+    // Branch Frontend QR Code Modal Controller (native <dialog> + closedby fallback)
+    const branchQrDialog = document.getElementById('branchQrDialog');
+    const branchQrPreviewImg = document.getElementById('branchQrPreviewImg');
+    const branchQrLoading = document.getElementById('branchQrLoading');
+    const branchQrError = document.getElementById('branchQrError');
+    const btnCopyBranchQrUrl = document.getElementById('btnCopyBranchQrUrl');
+    const branchQrUrlInput = document.getElementById('branchQrUrlInput');
+    const branchQrCopyFeedback = document.getElementById('branchQrCopyFeedback');
+    const btnRegenerateBranchQr = document.getElementById('btnRegenerateBranchQr');
+    const btnRetryBranchQr = document.getElementById('btnRetryBranchQr');
+
+    function loadBranchQrPreview() {
+        if (!branchQrPreviewImg) return;
+        const baseSrc = branchQrPreviewImg.getAttribute('data-src');
+        if (!baseSrc) return;
+
+        if (branchQrLoading) branchQrLoading.classList.remove('d-none');
+        if (branchQrError) branchQrError.classList.add('d-none');
+        branchQrPreviewImg.classList.add('d-none');
+
+        const sep = baseSrc.includes('?') ? '&' : '?';
+        branchQrPreviewImg.src = baseSrc + sep + 't=' + Date.now();
+    }
+
+    if (branchQrPreviewImg) {
+        branchQrPreviewImg.addEventListener('load', function () {
+            if (branchQrLoading) branchQrLoading.classList.add('d-none');
+            if (branchQrError) branchQrError.classList.add('d-none');
+            branchQrPreviewImg.classList.remove('d-none');
+        });
+        branchQrPreviewImg.addEventListener('error', function () {
+            if (branchQrLoading) branchQrLoading.classList.add('d-none');
+            branchQrPreviewImg.classList.add('d-none');
+            if (branchQrError) branchQrError.classList.remove('d-none');
+        });
+    }
+
+    function openBranchQrDialog() {
+        if (!branchQrDialog) return;
+        if (branchQrCopyFeedback) branchQrCopyFeedback.textContent = '';
+        loadBranchQrPreview();
+        if (!branchQrDialog.open) {
+            branchQrDialog.showModal();
+        }
+    }
+
+    document.querySelectorAll('[data-open-branch-qr]').forEach(function (btn) {
+        btn.addEventListener('click', openBranchQrDialog);
+    });
+
+    btnRegenerateBranchQr?.addEventListener('click', loadBranchQrPreview);
+    btnRetryBranchQr?.addEventListener('click', loadBranchQrPreview);
+
+    if (branchQrDialog) {
+        branchQrDialog.addEventListener('close', function () {
+            branchQrDialog.returnValue = '';
+        });
+
+        // Light-dismiss fallback for browsers without native <dialog closedby="any"> support (e.g. Safari)
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+            const isOutsideDialog = function (e, dlg) {
+                const r = dlg.getBoundingClientRect();
+                return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            };
+            let pressedOutside = false;
+            branchQrDialog.addEventListener('pointerdown', function (e) {
+                pressedOutside = isOutsideDialog(e, branchQrDialog);
+            });
+            branchQrDialog.addEventListener('pointerup', function (e) {
+                if (pressedOutside && isOutsideDialog(e, branchQrDialog)) {
+                    branchQrDialog.close();
+                }
+                pressedOutside = false;
+            });
+        }
+    }
+
+    if (btnCopyBranchQrUrl && branchQrUrlInput) {
+        let copyTimer = null;
+        btnCopyBranchQrUrl.addEventListener('click', async function () {
+            const urlText = branchQrUrlInput.value;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(urlText);
+                } else {
+                    branchQrUrlInput.select();
+                    branchQrUrlInput.setSelectionRange(0, 99999);
+                    document.execCommand('copy');
+                }
+                if (branchQrCopyFeedback) {
+                    branchQrCopyFeedback.textContent = 'URL Frontend Store Cabang berhasil disalin!';
+                    clearTimeout(copyTimer);
+                    copyTimer = setTimeout(function () {
+                        branchQrCopyFeedback.textContent = '';
+                    }, 2600);
+                }
+            } catch (err) {
+                branchQrUrlInput.select();
+                if (branchQrCopyFeedback) {
+                    branchQrCopyFeedback.textContent = 'Silakan salin URL secara manual (Ctrl+C).';
+                }
+            }
+        });
+    }
 })();
 </script>
 @endpush
@@ -2009,6 +2251,72 @@ async function testMayarSpecific(env) {
 }
 .letter-spacing-1 {
     letter-spacing: 0.5px;
+}
+
+/* Native modal <dialog> for Branch QR Code */
+dialog.branch-qr-dialog {
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    width: min(500px, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    background: #ffffff;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+    overflow: hidden;
+}
+dialog.branch-qr-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+dialog.branch-qr-dialog:modal {
+    overscroll-behavior: contain;
+}
+dialog.branch-qr-dialog::backdrop {
+    background-color: rgba(15, 23, 42, 0.58);
+    backdrop-filter: blur(3px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.branch-qr-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+}
+.branch-qr-dialog-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.3;
+}
+.branch-qr-dialog-body {
+    padding: 1.25rem;
+    overflow-y: auto;
+    text-align: center;
+}
+.branch-qr-preview-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 260px;
+    min-height: 260px;
+    padding: 12px;
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    border-radius: 16px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+.branch-qr-dialog-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1.25rem;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
 }
 </style>
 @endsection

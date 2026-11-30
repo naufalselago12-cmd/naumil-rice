@@ -4,7 +4,9 @@ namespace App\Http\Controllers\StoreBackend;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Services\BranchQrCodeService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class StoreBackendSettingsController extends Controller
 {
@@ -21,13 +23,71 @@ class StoreBackendSettingsController extends Controller
         $kaEnv = $kaClient->environment();
         $defaultExpressCouriers = config('kiriminaja.default_express_couriers', []);
         $defaultInstantCouriers = config('kiriminaja.default_instant_couriers', []);
+        $branchFrontendUrl = app(BranchQrCodeService::class)->getBranchFrontendUrl($store);
 
         return view('store_backend.settings.index', compact(
             'store',
             'kaConfigured',
             'kaEnv',
             'defaultExpressCouriers',
-            'defaultInstantCouriers'
+            'defaultInstantCouriers',
+            'branchFrontendUrl'
+        ));
+    }
+
+    /**
+     * Generate Branch Frontend Store QR Code (PNG or SVG) with centered Naumil Rice Bowl logo.
+     */
+    public function branchQr(Request $request, string $store_slug)
+    {
+        $store = $this->getStore($request);
+        $qrService = app(BranchQrCodeService::class);
+        $targetUrl = $qrService->getBranchFrontendUrl($store);
+
+        $format = strtolower((string) $request->query('format', 'png'));
+        $download = $request->boolean('download');
+        $size = (int) $request->query('size', 1000);
+        $safeSlug = Str::slug((string) ($store->slug ?: $store->code ?: $store->name ?: 'cabang')) ?: 'cabang';
+
+        if ($format === 'svg' || !extension_loaded('gd')) {
+            $svg = $qrService->renderSvg($targetUrl, $size > 0 ? $size : 512);
+            $headers = [
+                'Content-Type' => 'image/svg+xml; charset=utf-8',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+                'X-Branch-Qr-Target' => $targetUrl,
+            ];
+            if ($download) {
+                $headers['Content-Disposition'] = 'attachment; filename="QR-Cabang-' . $safeSlug . '.svg"';
+            }
+            return response($svg, 200, $headers);
+        }
+
+        $png = $qrService->renderPng($targetUrl, $size > 0 ? $size : 1000);
+        $headers = [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            'X-Branch-Qr-Target' => $targetUrl,
+        ];
+        if ($download) {
+            $headers['Content-Disposition'] = 'attachment; filename="QR-Cabang-' . $safeSlug . '.png"';
+        }
+        return response($png, 200, $headers);
+    }
+
+    /**
+     * Printable table-tent / standee sheet for the Branch Frontend Store QR Code.
+     */
+    public function branchQrPrint(Request $request, string $store_slug)
+    {
+        $store = $this->getStore($request);
+        $qrService = app(BranchQrCodeService::class);
+        $branchFrontendUrl = $qrService->getBranchFrontendUrl($store);
+        $qrSvg = $qrService->renderSvg($branchFrontendUrl, 440);
+
+        return view('store_backend.settings.branch_qr_print', compact(
+            'store',
+            'branchFrontendUrl',
+            'qrSvg'
         ));
     }
 

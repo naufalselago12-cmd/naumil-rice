@@ -134,6 +134,8 @@ Route::prefix('{store_slug}/backend')->name('store.backend.')->group(function ()
         // Store Profile, QRIS & Payment Gateway Settings
         Route::get('/settings', [StoreBackendSettingsController::class, 'index'])->name('settings');
         Route::put('/settings', [StoreBackendSettingsController::class, 'update'])->name('settings.update');
+        Route::get('/settings/branch-qr', [StoreBackendSettingsController::class, 'branchQr'])->name('settings.branchQr');
+        Route::get('/settings/branch-qr/print', [StoreBackendSettingsController::class, 'branchQrPrint'])->name('settings.branchQrPrint');
         Route::post('/settings/test-mayar', [StoreBackendSettingsController::class, 'testMayar'])->name('settings.testMayar');
         Route::post('/settings/test-midtrans', [StoreBackendSettingsController::class, 'testMidtrans'])->name('settings.testMidtrans');
         Route::post('/settings/test-midtrans-transaction', [StoreBackendSettingsController::class, 'testMidtransTransaction'])->name('settings.testMidtransTransaction');
