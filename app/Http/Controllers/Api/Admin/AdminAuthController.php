@@ -87,6 +87,7 @@ class AdminAuthController extends Controller
                 'code' => $store->code,
                 'logo' => $store->logo,
                 'address' => $store->address,
+                'phone' => $store->phone,
                 'has_midtrans' => $store->hasMidtransConfigured(),
                 'midtrans_environment' => $store->active_midtrans_environment,
             ],

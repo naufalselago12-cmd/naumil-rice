@@ -57,7 +57,7 @@ class AdminOrderController extends BaseAdminController
     /** Antrian dapur (KDS): pesanan yang masih berjalan, terlama lebih dulu. */
     public function kds(Request $request)
     {
-        $orders = Order::with(['client', 'items'])
+        $orders = Order::with(['client', 'items', 'campaign'])
             ->where('store_id', $this->currentStore($request)->id)
             ->whereIn('status', self::KDS_STATUSES)
             ->orderBy('id')->get();

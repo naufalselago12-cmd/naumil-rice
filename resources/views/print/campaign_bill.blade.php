@@ -515,11 +515,9 @@
             <div class="pos-receipt paper-80mm pos-receipt-target" id="posReceipt">
                 <!-- Store Header -->
                 <div class="text-center receipt-header">
-                    @if(!empty($store->logo))
-                        <div class="receipt-logo mb-1">
-                            <img src="{{ $store->logo }}" alt="{{ $store->name }}" style="max-height: 46px; max-width: 120px; object-fit: contain; filter: grayscale(100%);">
-                        </div>
-                    @endif
+                    <div class="receipt-logo mb-1" style="margin-bottom: 6px;">
+                        <img src="{{ asset('images/logo-receipt-bw.png') }}" alt="{{ $store->name }}" width="54" height="54" style="width: 54px; height: 54px; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);">
+                    </div>
                     <h1 class="store-name">{{ strtoupper($store->name) }}</h1>
                     @if(!empty($store->code))
                         <div class="store-sub">CABANG: {{ strtoupper($store->code) }}</div>

@@ -104,6 +104,8 @@ class CashierPosService
                 'name' => $store->name,
                 'slug' => $store->slug,
                 'code' => $store->code,
+                'address' => $store->address,
+                'phone' => $store->phone,
                 'has_midtrans' => $store->hasMidtransConfigured(),
                 'midtrans_environment' => $store->active_midtrans_environment,
                 'midtrans_client_key' => $store->active_midtrans_client_key,
@@ -412,7 +414,7 @@ class CashierPosService
      */
     public function getKdsQueue(Store $store): array
     {
-        $orders = Order::with(['client', 'items', 'cashier'])
+        $orders = Order::with(['client', 'items', 'cashier', 'campaign'])
             ->where('store_id', $store->id)
             ->whereIn('status', [
                 Order::STATUS_CONFIRMED,
@@ -507,6 +509,12 @@ class CashierPosService
             'id' => $order->id,
             'order_number' => $order->order_number,
             'store_id' => $order->store_id,
+            'campaign_id' => $order->campaign_id,
+            'campaign' => $order->relationLoaded('campaign') && $order->campaign ? [
+                'id' => $order->campaign->id,
+                'title' => $order->campaign->title,
+                'ready_at' => $order->campaign->ready_at?->toIso8601String(),
+            ] : null,
             'order_source' => $order->isCashierOrder() ? Order::SOURCE_CASHIER : ($order->order_source ?? Order::SOURCE_ONLINE),
             'is_cashier_order' => $order->isCashierOrder(),
             'is_cashier_cash' => $order->isCashierCash(),
@@ -516,9 +524,16 @@ class CashierPosService
             'customer_name' => $order->isCashierOrder()
                 ? ('Walk-in Kasir' . ($order->cashier?->name ? ' (' . $order->cashier->name . ')' : ''))
                 : ($order->client?->name ?? 'Pelanggan'),
+            'client' => $order->client ? [
+                'id' => $order->client->id,
+                'name' => $order->client->name,
+                'whatsapp' => $order->client->whatsapp,
+                'address' => $order->client->address,
+            ] : null,
             'status' => $order->status,
             'payment_method' => $order->payment_method,
             'payment_status' => $order->payment_status,
+            'payment_id' => $order->payment_id,
             'payment_url' => $order->payment_url,
             'snap_token' => $order->snap_token,
             'qris_url' => $payload['qris_url'] ?? (
@@ -530,6 +545,14 @@ class CashierPosService
             'subtotal' => (float) $order->subtotal,
             'discount_amount' => (float) $order->discount_amount,
             'total_amount' => (float) $order->total_amount,
+            'points_earned' => (int) ($order->points_earned ?? 0),
+            'points_used' => (int) ($order->points_used ?? 0),
+            'fulfillment_type' => $order->fulfillment_type ?? Order::FULFILLMENT_PICKUP,
+            'shipping_cost' => (float) ($order->shipping_cost ?? 0),
+            'shipping_courier' => $order->shipping_courier,
+            'shipping_service_name' => $order->shipping_service_name,
+            'ka_awb' => $order->ka_awb,
+            'shipping_address' => $order->shipping_address,
             'notes' => $order->notes,
             'created_at' => $order->created_at?->toIso8601String(),
             'created_human' => $order->created_at?->locale('id')->isoFormat('HH:mm, D MMM'),

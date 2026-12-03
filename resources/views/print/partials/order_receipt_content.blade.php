@@ -22,11 +22,9 @@
 <div class="receipt-inner">
     <!-- Store Header -->
     <div class="text-center receipt-header">
-        @if(!empty($store->logo))
-            <div class="receipt-logo mb-1">
-                <img src="{{ $store->logo }}" alt="{{ $store->name }}" style="max-height: 48px; max-width: 120px; object-fit: contain; filter: grayscale(100%);">
-            </div>
-        @endif
+        <div class="receipt-logo mb-1" style="margin-bottom: 6px;">
+            <img src="{{ asset('images/logo-receipt-bw.png') }}" alt="{{ $store->name }}" width="56" height="56" style="width: 56px; height: 56px; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);">
+        </div>
         <h1 class="store-name">{{ strtoupper($store->name) }}</h1>
         @if(!empty($store->code))
             <div class="store-sub">CABANG: {{ strtoupper($store->code) }}</div>
