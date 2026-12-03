@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\Store;
 use App\Models\LoyaltyPromo;
 use App\Services\CustomerNotificationService;
+use App\Services\OrderReceiptHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
@@ -87,13 +88,32 @@ class CustomerAuthController extends Controller
         // Send activation verification email
         app(CustomerNotificationService::class)->sendActivationEmail($client);
 
-        return response()->json([
+        // Jika pendaftaran berasal dari scan QR Point struk, simpan token di session & cookie
+        // agar poin otomatis bertambah ketika akun diaktifkan melalui email verifikasi.
+        $pendingClaimToken = trim((string) ($request->input('claim_token') ?: session('pending_loyalty_claim_token', '')));
+        if ($pendingClaimToken !== '') {
+            session(['pending_loyalty_claim_token' => $pendingClaimToken]);
+            $preview = OrderReceiptHelper::previewClaimToken($pendingClaimToken);
+            if ($preview && !empty($preview['store_id'])) {
+                $client->stores()->syncWithoutDetaching([$preview['store_id']]);
+            }
+        }
+
+        $response = response()->json([
             'success' => true,
-            'message' => "Pendaftaran Pelanggan Setia berhasil! Link verifikasi telah dikirimkan ke email {$client->email}. Silakan cek kotak masuk atau folder spam Anda.",
+            'message' => $pendingClaimToken !== ''
+                ? "Pendaftaran Pelanggan Setia berhasil! Link verifikasi telah dikirimkan ke email {$client->email}. Setelah verifikasi/login, poin dari struk Anda akan otomatis ditambahkan!"
+                : "Pendaftaran Pelanggan Setia berhasil! Link verifikasi telah dikirimkan ke email {$client->email}. Silakan cek kotak masuk atau folder spam Anda.",
             'client_id' => $client->id,
             'email' => $client->email,
             'requires_activation' => true,
         ]);
+
+        if ($pendingClaimToken !== '') {
+            $response->cookie('naumil_pending_claim_token', $pendingClaimToken, 60 * 24);
+        }
+
+        return $response;
     }
 
     /**
@@ -147,13 +167,36 @@ class CustomerAuthController extends Controller
             'customer_is_loyalty' => true,
         ]);
 
-        return response()->json([
+        // Cek apakah ada QR Point struk yang menunggu diklaim
+        $claimResult = null;
+        $pendingClaimToken = trim((string) (
+            $request->input('claim_token')
+            ?: session('pending_loyalty_claim_token')
+            ?: $request->cookie('naumil_pending_claim_token', '')
+        ));
+
+        if ($pendingClaimToken !== '') {
+            $claimResult = OrderReceiptHelper::claimOrderPointsByToken($pendingClaimToken, $client);
+            session()->forget('pending_loyalty_claim_token');
+            $client->refresh()->load(['stores', 'addresses']);
+        }
+
+        $response = response()->json([
             'success' => true,
-            'message' => "Selamat datang kembali, {$client->name}!",
+            'message' => !empty($claimResult['success'])
+                ? $claimResult['message']
+                : "Selamat datang kembali, {$client->name}!",
             'authenticated' => true,
             'client' => $client,
             'display_concat' => "{$client->name} ({$client->email})",
+            'claim_result' => $claimResult,
         ]);
+
+        if ($pendingClaimToken !== '') {
+            $response->withoutCookie('naumil_pending_claim_token');
+        }
+
+        return $response;
     }
 
     /**
@@ -444,6 +487,7 @@ class CustomerAuthController extends Controller
         $client = Client::with('stores')->where('activation_token', $token)->first();
 
         $alreadyActive = false;
+        $claimResult = null;
         if (!$client) {
             $alreadyActive = true;
         } else {
@@ -456,15 +500,33 @@ class CustomerAuthController extends Controller
                 'customer_name' => $client->name,
                 'customer_is_loyalty' => (bool)$client->is_loyalty_member,
             ]);
+
+            // Jika sebelumnya mendaftar dari scan QR Point struk, langsung kreditkan poinnya!
+            $pendingClaimToken = trim((string) (
+                session('pending_loyalty_claim_token')
+                ?: $request->cookie('naumil_pending_claim_token', '')
+            ));
+            if ($pendingClaimToken !== '') {
+                $claimResult = OrderReceiptHelper::claimOrderPointsByToken($pendingClaimToken, $client);
+                session()->forget('pending_loyalty_claim_token');
+                $client->refresh()->load('stores');
+            }
         }
 
         $stores = Store::where('status', 'active')->get();
 
-        return view('customer.activated', [
+        $viewResponse = response()->view('customer.activated', [
             'client' => $client,
             'alreadyActive' => $alreadyActive,
             'stores' => $stores,
+            'claimResult' => $claimResult,
         ]);
+
+        if ($claimResult !== null) {
+            $viewResponse->withoutCookie('naumil_pending_claim_token');
+        }
+
+        return $viewResponse;
     }
 
     /**
@@ -512,25 +574,169 @@ class CustomerAuthController extends Controller
     }
 
     /**
+     * Endpoint QR Point di struk: GET /loyalty/claim/{token}
+     * - Jika user sudah login Pelanggan Setia: langsung tambah poin & arahkan ke /customer/profile dengan notifikasi sukses.
+     * - Jika belum login: simpan token klaim & arahkan ke /customer/profile?claim_token={token} agar login/daftar langsung klaim poin.
+     */
+    public function claimPointQr(Request $request, string $token)
+    {
+        $token = trim($token);
+        $preview = OrderReceiptHelper::previewClaimToken($token);
+
+        if (!$preview) {
+            return redirect()->route('customer.profile')
+                ->with('loyalty_claim_feedback', [
+                    'success' => false,
+                    'status' => 'not_found',
+                    'message' => 'QR Poin tidak valid atau struk pesanan tidak ditemukan.',
+                ]);
+        }
+
+        if (!$preview['can_claim']) {
+            $msg = $preview['already_claimed']
+                ? "Poin dari pesanan #{$preview['order_number']} sudah pernah diklaim sebelumnya."
+                : ($preview['already_loyalty']
+                    ? "Pesanan #{$preview['order_number']} sudah otomatis mendapatkan poin Pelanggan Setia saat pemesanan."
+                    : "Pesanan #{$preview['order_number']} tidak memenuhi syarat klaim poin.");
+
+            return redirect()->route('customer.profile')
+                ->with('loyalty_claim_feedback', [
+                    'success' => false,
+                    'status' => $preview['already_claimed'] ? 'already_claimed' : 'already_loyalty',
+                    'order_number' => $preview['order_number'],
+                    'message' => $msg,
+                ]);
+        }
+
+        $clientId = session('customer_client_id');
+        if ($clientId) {
+            $client = Client::where('id', $clientId)
+                ->where('is_loyalty_member', true)
+                ->where('is_active', true)
+                ->first();
+
+            if ($client) {
+                $result = OrderReceiptHelper::claimOrderPointsByToken($token, $client);
+                session()->forget('pending_loyalty_claim_token');
+
+                return redirect()->route('customer.profile')
+                    ->with('loyalty_claim_feedback', $result)
+                    ->withoutCookie('naumil_pending_claim_token');
+            }
+        }
+
+        // Belum login di sesi server -> arahkan ke halaman Pelanggan Setia membawa claim_token
+        session(['pending_loyalty_claim_token' => $token]);
+
+        return redirect()
+            ->route('customer.profile', ['claim_token' => $token])
+            ->cookie('naumil_pending_claim_token', $token, 60 * 24);
+    }
+
+    /**
+     * API klaim QR Point (digunakan saat sesi pelanggan dipulihkan dari localStorage atau setelah login).
+     */
+    public function claimPointApi(Request $request)
+    {
+        $validated = $request->validate([
+            'claim_token' => 'required|string|max:80',
+            'email' => 'nullable|email|max:255',
+        ]);
+
+        $client = null;
+        $clientId = session('customer_client_id');
+        if ($clientId) {
+            $client = Client::where('id', $clientId)
+                ->where('is_loyalty_member', true)
+                ->where('is_active', true)
+                ->first();
+        }
+
+        if (!$client && !empty($validated['email'])) {
+            $email = strtolower(trim($validated['email']));
+            $client = Client::where('email', $email)
+                ->where('is_loyalty_member', true)
+                ->where('is_active', true)
+                ->first();
+
+            if ($client) {
+                session([
+                    'customer_client_id' => $client->id,
+                    'customer_email' => $client->email,
+                    'customer_name' => $client->name,
+                    'customer_is_loyalty' => true,
+                ]);
+            }
+        }
+
+        if (!$client) {
+            return response()->json([
+                'success' => false,
+                'requires_login' => true,
+                'message' => 'Silakan masuk atau daftar sebagai Pelanggan Setia untuk mengklaim poin ini.',
+            ], 401);
+        }
+
+        $result = OrderReceiptHelper::claimOrderPointsByToken($validated['claim_token'], $client);
+        session()->forget('pending_loyalty_claim_token');
+
+        $client->load([
+            'stores',
+            'addresses',
+            'orders' => function ($q) {
+                $q->with(['store', 'items.menu'])->orderBy('id', 'desc');
+            },
+            'pointTransactions' => function ($q) {
+                $q->with(['store', 'order'])->orderBy('id', 'desc');
+            },
+        ]);
+
+        return response()->json($result + [
+            'client' => $client,
+        ])->withoutCookie('naumil_pending_claim_token');
+    }
+
+    /**
      * Render the customer profile page via Inertia
      */
     public function profileView(Request $request)
     {
         $client = null;
         $clientId = session('customer_client_id');
+        $claimFeedback = session('loyalty_claim_feedback');
+        $claimToken = trim((string) (
+            $request->query('claim_token')
+            ?: session('pending_loyalty_claim_token')
+            ?: $request->cookie('naumil_pending_claim_token', '')
+        ));
 
         if ($clientId) {
-            $client = Client::with([
-                'stores',
-                'addresses',
-                'orders' => function ($q) {
-                    $q->with(['store', 'items.menu'])->orderBy('id', 'desc');
-                },
-                'pointTransactions' => function ($q) {
-                    $q->with(['store', 'order'])->orderBy('id', 'desc');
-                }
-            ])->find($clientId);
+            $client = Client::where('id', $clientId)->first();
+
+            // Jika sudah login di sesi & masih ada pending claim token -> langsung klaim sekarang!
+            if ($client && $client->is_loyalty_member && $client->is_active && $claimToken !== '' && !$claimFeedback) {
+                $claimFeedback = OrderReceiptHelper::claimOrderPointsByToken($claimToken, $client);
+                session()->forget('pending_loyalty_claim_token');
+                $claimToken = '';
+            }
+
+            if ($client) {
+                $client->load([
+                    'stores',
+                    'addresses',
+                    'orders' => function ($q) {
+                        $q->with(['store', 'items.menu'])->orderBy('id', 'desc');
+                    },
+                    'pointTransactions' => function ($q) {
+                        $q->with(['store', 'order'])->orderBy('id', 'desc');
+                    }
+                ]);
+            }
         }
+
+        $pendingClaimPreview = (!$client && $claimToken !== '')
+            ? OrderReceiptHelper::previewClaimToken($claimToken)
+            : null;
 
         $allStores = Store::where('status', 'active')->select(['id', 'name', 'code', 'slug', 'address', 'phone', 'logo'])->get();
         $activePromos = LoyaltyPromo::where('is_active', true)->with('store')->get();
@@ -539,6 +745,8 @@ class CustomerAuthController extends Controller
             'initialClient' => $client,
             'allStores' => $allStores,
             'activePromos' => $activePromos,
+            'claimFeedback' => $claimFeedback,
+            'pendingClaim' => $pendingClaimPreview,
         ]);
     }
 

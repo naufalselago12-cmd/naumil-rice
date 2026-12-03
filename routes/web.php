@@ -262,6 +262,7 @@ Route::get('/customer/activate/{token}', [\App\Http\Controllers\CustomerAuthCont
 
 // Customer Loyalty Profile Page (Frontend)
 Route::get('/customer/profile', [\App\Http\Controllers\CustomerAuthController::class, 'profileView'])->name('customer.profile');
+Route::get('/loyalty/claim/{token}', [\App\Http\Controllers\CustomerAuthController::class, 'claimPointQr'])->name('loyalty.claimQr');
 Route::get('/loyalty', function () {
     return redirect()->route('customer.profile');
 });

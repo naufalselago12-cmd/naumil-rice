@@ -2,7 +2,22 @@
   <AppLayout>
     <div class="customer-profile-page py-4 py-md-5">
       <div class="container">
-        
+        <!-- Banner Hasil Klaim QR Point Struk -->
+        <div v-if="claimBanner"
+             :class="['alert d-flex align-items-start gap-3 rounded-4 shadow-sm mb-4 border-2', claimBanner.success ? 'alert-success border-success' : 'alert-warning border-warning']"
+             role="status">
+          <div class="fs-3 mt-1">
+            <i :class="claimBanner.success ? 'fa-solid fa-gift text-success' : 'fa-solid fa-circle-info text-warning'"></i>
+          </div>
+          <div class="flex-grow-1">
+            <div class="fw-bold fs-6 mb-1">
+              {{ claimBanner.success ? 'Poin Berhasil Ditambahkan!' : 'Informasi Klaim Poin Struk' }}
+            </div>
+            <div class="small">{{ claimBanner.message }}</div>
+          </div>
+          <button type="button" class="btn-close" aria-label="Tutup" @click="claimBanner = null"></button>
+        </div>
+
         <!-- ======================================================== -->
         <!-- SCENARIO A: CUSTOMER IS LOGGED IN & VERIFIED             -->
         <!-- ======================================================== -->
@@ -595,6 +610,24 @@
             </div>
           </div>
 
+          <!-- Banner Klaim QR Point untuk Pengunjung Belum Login -->
+          <div v-if="pendingClaimInfo && pendingClaimInfo.can_claim"
+               class="p-3 p-md-4 mb-4 rounded-4 border border-2 border-success bg-success-subtle text-success-emphasis shadow-sm">
+            <div class="d-flex align-items-start gap-3">
+              <div class="fs-2 text-success"><i class="fa-solid fa-qrcode"></i></div>
+              <div>
+                <div class="fw-bold fs-6 mb-1">
+                  Ayo Jadi Pelanggan Setia &amp; Klaim +{{ pendingClaimInfo.claimable_points }} Poin!
+                </div>
+                <div class="small">
+                  Struk pesanan <strong>#{{ pendingClaimInfo.order_number }}</strong> ({{ pendingClaimInfo.store_name }}) siap memberikan
+                  <strong>+{{ pendingClaimInfo.claimable_points }} Credit Point</strong>.
+                  Silakan <strong>Masuk</strong> jika sudah punya akun, atau <strong>Daftar Pelanggan Baru</strong> di bawah — poin akan langsung otomatis bertambah!
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Auth Box Card -->
           <div class="auth-card-modern shadow-sm">
             <!-- Modern Segmented Tabs: Login vs Register (disembunyikan saat mode Lupa Password) -->
@@ -1135,11 +1168,21 @@ const props = defineProps({
   activePromos: {
     type: Array,
     default: () => []
+  },
+  claimFeedback: {
+    type: Object,
+    default: null
+  },
+  pendingClaim: {
+    type: Object,
+    default: null
   }
 })
 
 const customer = ref(props.initialClient)
 const isLoggedIn = computed(() => !!customer.value && !!customer.value.id)
+const claimBanner = ref(props.claimFeedback || null)
+const pendingClaimInfo = ref(props.pendingClaim || null)
 
 // Tabs inside dashboard
 const activeTab = ref('points')
@@ -1581,11 +1624,42 @@ const syncCustomerData = (clientData) => {
   }
 }
 
+const claimPendingTokenIfReady = async (clientEmail = null) => {
+  const params = new URLSearchParams(window.location.search)
+  const token = pendingClaimInfo.value?.token || params.get('claim_token') || ''
+  if (!token) return
+  try {
+    const res = await axios.post('/api/v1/customer/claim-point', {
+      claim_token: token,
+      ...(clientEmail ? { email: clientEmail } : {})
+    })
+    if (res.data) {
+      claimBanner.value = {
+        success: !!res.data.success,
+        message: res.data.message || 'Status klaim poin diperbarui.'
+      }
+      pendingClaimInfo.value = null
+      if (res.data.client) {
+        syncCustomerData(res.data.client)
+      }
+      // Bersihkan ?claim_token dari URL agar tidak diklaim ulang saat refresh
+      if (params.has('claim_token')) {
+        params.delete('claim_token')
+        const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '')
+        window.history.replaceState({}, '', cleanUrl)
+      }
+    }
+  } catch (e) {
+    // Jika 401 (belum login), biarkan banner pendingClaimInfo tetap tampil
+  }
+}
+
 const fetchProfileData = async () => {
   try {
     const res = await axios.get('/api/v1/customer/profile-data')
     if (res.data.success && res.data.client) {
       syncCustomerData(res.data.client)
+      await claimPendingTokenIfReady(res.data.client.email)
     }
   } catch (err) {
     // Check local storage fallback
@@ -1597,6 +1671,7 @@ const fetchProfileData = async () => {
           const res2 = await axios.get(`/api/v1/customer/profile-data?email=${encodeURIComponent(client.email)}`)
           if (res2.data.success && res2.data.client) {
             syncCustomerData(res2.data.client)
+            await claimPendingTokenIfReady(res2.data.client.email)
           }
         }
       } catch (e) {}
@@ -1610,8 +1685,22 @@ const submitLogin = async () => {
     loginError.value = ''
     showResendActivation.value = false
 
-    const res = await axios.post('/api/v1/customer/login-loyalty', loginForm.value)
+    const params = new URLSearchParams(window.location.search)
+    const activeClaimToken = pendingClaimInfo.value?.token || params.get('claim_token') || ''
+    const payload = {
+      ...loginForm.value,
+      ...(activeClaimToken ? { claim_token: activeClaimToken } : {})
+    }
+
+    const res = await axios.post('/api/v1/customer/login-loyalty', payload)
     if (res.data.success) {
+      if (res.data.claim_result) {
+        claimBanner.value = {
+          success: !!res.data.claim_result.success,
+          message: res.data.claim_result.message || res.data.message
+        }
+        pendingClaimInfo.value = null
+      }
       syncCustomerData(res.data.client)
       await fetchProfileData()
     }
@@ -1644,7 +1733,14 @@ const submitRegister = async () => {
     regError.value = ''
     regSuccessMsg.value = ''
 
-    const res = await axios.post('/api/v1/customer/register-loyalty', regForm.value)
+    const params = new URLSearchParams(window.location.search)
+    const activeClaimToken = pendingClaimInfo.value?.token || params.get('claim_token') || ''
+    const payload = {
+      ...regForm.value,
+      ...(activeClaimToken ? { claim_token: activeClaimToken } : {})
+    }
+
+    const res = await axios.post('/api/v1/customer/register-loyalty', payload)
     if (res.data.success) {
       regSuccessMsg.value = res.data.message
     }

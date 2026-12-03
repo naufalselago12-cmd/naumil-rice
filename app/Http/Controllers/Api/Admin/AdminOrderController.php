@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Services\MayarPaymentService;
 use App\Services\MidtransPaymentService;
+use App\Services\OrderReceiptHelper;
 use Illuminate\Http\Request;
 
 class AdminOrderController extends BaseAdminController
@@ -22,7 +23,7 @@ class AdminOrderController extends BaseAdminController
     {
         $store = $this->currentStore($request);
 
-        $query = Order::with(['client', 'items', 'campaign'])
+        $query = Order::with(['client', 'items.menu', 'campaign', 'store'])
             ->where('store_id', $store->id)->orderByDesc('id');
 
         if ($status = $request->query('status')) {
@@ -40,9 +41,10 @@ class AdminOrderController extends BaseAdminController
         }
 
         $page = $query->paginate(15);
+        $items = array_map(fn (Order $o) => OrderReceiptHelper::attachReceiptMeta($o, $store), $page->items());
 
         return $this->ok([
-            'data' => $page->items(),
+            'data' => $items,
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
         ]);
     }
@@ -50,17 +52,22 @@ class AdminOrderController extends BaseAdminController
     public function show(Request $request, Order $order)
     {
         $this->own($request, $order, 'Pesanan');
+        $store = $this->currentStore($request);
 
-        return $this->ok(['data' => $order->load(['client', 'items.menu', 'statusLogs', 'campaign'])]);
+        $loaded = $order->load(['client', 'items.menu', 'statusLogs', 'campaign', 'store']);
+        return $this->ok(['data' => OrderReceiptHelper::attachReceiptMeta($loaded, $store)]);
     }
 
     /** Antrian dapur (KDS): pesanan yang masih berjalan, terlama lebih dulu. */
     public function kds(Request $request)
     {
-        $orders = Order::with(['client', 'items', 'campaign'])
-            ->where('store_id', $this->currentStore($request)->id)
+        $store = $this->currentStore($request);
+        $orders = Order::with(['client', 'items.menu', 'campaign', 'store'])
+            ->where('store_id', $store->id)
             ->whereIn('status', self::KDS_STATUSES)
-            ->orderBy('id')->get();
+            ->orderBy('id')->get()
+            ->map(fn (Order $o) => OrderReceiptHelper::attachReceiptMeta($o, $store))
+            ->values();
 
         return $this->ok(['data' => $orders]);
     }
@@ -109,7 +116,7 @@ class AdminOrderController extends BaseAdminController
         ]);
         $this->broadcast($order);
 
-        return $this->ok(['data' => $order->load(['client', 'items.menu', 'statusLogs', 'campaign'])],
+        return $this->ok(['data' => OrderReceiptHelper::attachReceiptMeta($order->load(['client', 'items.menu', 'statusLogs', 'campaign', 'store']), $store)],
             "Status pesanan {$order->order_number} menjadi {$v['status']}.");
     }
 
@@ -163,7 +170,7 @@ class AdminOrderController extends BaseAdminController
         $this->broadcast($order);
         app(\App\Services\StoreNotificationService::class)->notifyOrderCancelled($order, 'admin', $fullReason);
 
-        return $this->ok(['data' => $order->load(['client', 'items.menu', 'statusLogs', 'campaign'])],
+        return $this->ok(['data' => OrderReceiptHelper::attachReceiptMeta($order->load(['client', 'items.menu', 'statusLogs', 'campaign', 'store']), $store)],
             "Pesanan {$order->order_number} berhasil dibatalkan oleh Admin.");
     }
 
@@ -184,7 +191,7 @@ class AdminOrderController extends BaseAdminController
         ]);
         $this->broadcast($order);
 
-        return $this->ok(['data' => $order->load(['client', 'items.menu', 'statusLogs', 'campaign'])],
+        return $this->ok(['data' => OrderReceiptHelper::attachReceiptMeta($order->load(['client', 'items.menu', 'statusLogs', 'campaign', 'store']), $this->currentStore($request))],
             "Pembayaran {$order->order_number} terverifikasi (PAID).");
     }
 
@@ -219,13 +226,13 @@ class AdminOrderController extends BaseAdminController
                     $this->broadcast($order);
                 }
 
-                return $this->ok(['paid' => true, 'data' => $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign'])],
+                return $this->ok(['paid' => true, 'data' => OrderReceiptHelper::attachReceiptMeta($order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']), $this->currentStore($request))],
                     "Pembayaran {$order->order_number} LUNAS dari {$label}.");
             }
 
             $info = $res['message'] ?? $res['transaction_status'] ?? $res['status'] ?? 'Belum Lunas';
 
-            return $this->ok(['paid' => false, 'data' => $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign'])],
+            return $this->ok(['paid' => false, 'data' => OrderReceiptHelper::attachReceiptMeta($order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']), $this->currentStore($request))],
                 "Respon {$label}: {$info}. Pembayaran belum terkonfirmasi lunas.");
         } catch (\Throwable $e) {
             return response()->json(['success' => false, 'message' => "Gagal menghubungi server {$label}: " . $e->getMessage()], 502);

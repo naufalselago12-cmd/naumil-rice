@@ -195,6 +195,11 @@
     @endif
 
     @if($client)
+      @if(!empty($claimResult) && !empty($claimResult['success']))
+        <div style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:13.5px;font-weight:700;">
+          <i class="fa-solid fa-gift"></i> {{ $claimResult['message'] }}
+        </div>
+      @endif
       <div class="points-badge">
         <i class="fa-solid fa-coins"></i> Saldo Poin Anda: {{ number_format($client->loyalty_points, 0, ',', '.') }} Pts
       </div>

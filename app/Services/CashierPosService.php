@@ -414,7 +414,7 @@ class CashierPosService
      */
     public function getKdsQueue(Store $store): array
     {
-        $orders = Order::with(['client', 'items', 'cashier', 'campaign'])
+        $orders = Order::with(['client', 'items.menu', 'cashier', 'campaign', 'store'])
             ->where('store_id', $store->id)
             ->whereIn('status', [
                 Order::STATUS_CONFIRMED,
@@ -468,7 +468,7 @@ class CashierPosService
      */
     public function getRecentCashierOrders(Store $store): array
     {
-        $query = Order::with(['client', 'items', 'cashier'])
+        $query = Order::with(['client', 'items.menu', 'cashier', 'store'])
             ->where('store_id', $store->id)
             ->where(function ($q) {
                 if ($this->hasOrderSourceColumn()) {
@@ -504,6 +504,7 @@ class CashierPosService
     public function presentOrder(Order $order): array
     {
         $payload = is_array($order->payment_payload) ? $order->payment_payload : [];
+        $order->loadMissing(['store', 'items.menu', 'client']);
 
         return [
             'id' => $order->id,
@@ -545,14 +546,19 @@ class CashierPosService
             'subtotal' => (float) $order->subtotal,
             'discount_amount' => (float) $order->discount_amount,
             'total_amount' => (float) $order->total_amount,
+            'is_loyalty_order' => (bool) $order->is_loyalty_order,
             'points_earned' => (int) ($order->points_earned ?? 0),
             'points_used' => (int) ($order->points_used ?? 0),
             'fulfillment_type' => $order->fulfillment_type ?? Order::FULFILLMENT_PICKUP,
             'shipping_cost' => (float) ($order->shipping_cost ?? 0),
             'shipping_courier' => $order->shipping_courier,
             'shipping_service_name' => $order->shipping_service_name,
+            'shipping_service_type' => $order->shipping_service_type,
+            'ka_order_id' => $order->ka_order_id,
             'ka_awb' => $order->ka_awb,
             'shipping_address' => $order->shipping_address,
+            'kiriminaja_label' => OrderReceiptHelper::buildKiriminAjaLabelData($order, $order->store),
+            'loyalty_qr' => OrderReceiptHelper::getLoyaltyQrMeta($order),
             'notes' => $order->notes,
             'created_at' => $order->created_at?->toIso8601String(),
             'created_human' => $order->created_at?->locale('id')->isoFormat('HH:mm, D MMM'),
@@ -563,6 +569,7 @@ class CashierPosService
                 'quantity' => (int) $i->quantity,
                 'price' => (float) $i->price,
                 'subtotal' => (float) $i->subtotal,
+                'reward_points' => (int) ($i->menu?->reward_points ?? 0),
                 'selected_options' => $i->selected_options ?? [],
                 'special_notes' => $i->special_notes,
             ])->values()->all(),

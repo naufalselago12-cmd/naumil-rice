@@ -1,7 +1,13 @@
 @php
     $store = $order->store ?? $store;
-    $traceUrl = url('/trace/' . $order->order_number);
-    $qrApiUrl = "https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=" . urlencode($traceUrl);
+    $kiriminAjaLabel = \App\Services\OrderReceiptHelper::buildKiriminAjaLabelData($order, $store);
+    $loyaltyQr = \App\Services\OrderReceiptHelper::getLoyaltyQrMeta($order);
+    $qrPointApiUrl = !empty($loyaltyQr['claim_url'])
+        ? "https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=" . urlencode($loyaltyQr['claim_url'])
+        : null;
+    $awbBarcodeSvg = (!empty($kiriminAjaLabel['awb_number']))
+        ? \App\Services\OrderReceiptHelper::generateCode128ASvg($kiriminAjaLabel['awb_number'], 44)
+        : '';
 
     $isEarlyBirdOrder = !empty($order->is_early_bird);
     if (!$isEarlyBirdOrder && !empty($order->campaign_id)) {
@@ -203,26 +209,15 @@
             </div>
         @endif
 
-        @if(($order->fulfillment_type ?? 'pickup') === 'delivery')
+        @if($kiriminAjaLabel)
             <div class="receipt-row">
-                <span>Ongkos Kirim ({{ strtoupper($order->shipping_courier ?? 'KiriminAja') }}{{ $order->shipping_service_name ? ' - ' . $order->shipping_service_name : '' }}):</span>
-                <span class="font-mono">Rp {{ number_format($order->shipping_cost ?? 0, 0, ',', '.') }}</span>
+                <span>Ongkos Kirim ({{ $kiriminAjaLabel['logistic_logo_label'] }} - {{ $kiriminAjaLabel['service_type_label'] }}):</span>
+                <span class="font-mono">Rp {{ number_format($kiriminAjaLabel['shipping_cost'], 0, ',', '.') }}</span>
             </div>
-            @if(!empty($order->ka_awb))
+            @if(!empty($kiriminAjaLabel['has_insurance']))
                 <div class="receipt-row">
-                    <span>No. Resi (AWB):</span>
-                    <span class="font-mono">{{ $order->ka_awb }}</span>
-                </div>
-            @endif
-            @if(!empty($order->shipping_address['address']))
-                <div style="font-size: 11px; margin-top: 4px; color: #333;">
-                    <strong>Tujuan:</strong> {{ $order->shipping_address['address'] }}
-                    @if(!empty($order->shipping_address['subdistrict_name']))
-                        , Kel. {{ $order->shipping_address['subdistrict_name'] }}, Kec. {{ $order->shipping_address['district_name'] ?? '' }}, {{ $order->shipping_address['city_name'] ?? '' }} {{ $order->shipping_address['postal_code'] ?? '' }}
-                    @endif
-                    @if(!empty($order->shipping_address['address_note']))
-                        <br><strong>Patokan/Gang:</strong> {{ $order->shipping_address['address_note'] }}
-                    @endif
+                    <span>Asuransi Pengiriman:</span>
+                    <span class="font-mono">Rp {{ number_format($kiriminAjaLabel['insurance_amount'], 0, ',', '.') }}</span>
                 </div>
             @endif
         @endif
@@ -278,15 +273,141 @@
         @endif
     </div>
 
+    @if($kiriminAjaLabel)
+        <div class="divider-double"></div>
+
+        <!-- ============================================================
+             LABEL PENGIRIMAN KIRIMINAJA (STANDAR CHECKLIST WAJIB UAT)
+             ============================================================ -->
+        <div class="shipping-label-box" style="border: 1.5px solid #000; padding: 6px; margin: 4px 0; font-size: 0.86em;">
+            <!-- 1. Logistic Logo/Label & 2. Service Type/Label -->
+            <div class="receipt-row bold" style="border-bottom: 1.5px solid #000; padding-bottom: 4px; margin-bottom: 4px; align-items: center;">
+                <span style="display: inline-block; border: 1.5px solid #000; padding: 1px 5px; font-weight: 900; letter-spacing: 0.5px;">
+                    {{ strtoupper($kiriminAjaLabel['courier_code']) }}
+                </span>
+                <span style="text-align: right;">
+                    {{ $kiriminAjaLabel['logistic_logo_label'] }}<br>
+                    <small>{{ $kiriminAjaLabel['service_type_label'] }}</small>
+                </span>
+            </div>
+
+            <!-- 3. AWB Barcode (Format 128A) & 4. AWB Label -->
+            <div style="text-align: center; border-bottom: 1px dashed #000; padding: 4px 2px 5px; margin-bottom: 4px;">
+                <div class="bold" style="font-size: 0.82em; margin-bottom: 2px;">LABEL PENGIRIMAN (KIRIMINAJA)</div>
+                @if(!empty($awbBarcodeSvg))
+                    <div style="max-width: 100%; margin: 2px auto 3px;">
+                        {!! $awbBarcodeSvg !!}
+                    </div>
+                    <div class="font-mono bold" style="font-size: 0.95em; letter-spacing: 0.6px;">
+                        AWB: {{ $kiriminAjaLabel['awb_number'] }}
+                    </div>
+                    <div style="font-size: 0.72em;">Barcode Format: {{ $kiriminAjaLabel['awb_barcode_format'] }}</div>
+                @else
+                    <div class="font-mono bold" style="font-size: 0.9em;">
+                        AWB: MENUNGGU BOOKING KURIR
+                    </div>
+                @endif
+            </div>
+
+            <!-- 5. Order Ref Label, 6. Shipping Type (COD/Non-COD + COD Value), 7. Sorting Code -->
+            <div class="receipt-row">
+                <span>Order Ref:</span>
+                <span class="font-mono bold">{{ $kiriminAjaLabel['order_ref_label'] }}</span>
+            </div>
+            @if($kiriminAjaLabel['order_ref_label'] !== $kiriminAjaLabel['platform_order_number'])
+                <div class="receipt-row">
+                    <span>No. Order Toko:</span>
+                    <span class="font-mono">{{ $kiriminAjaLabel['platform_order_number'] }}</span>
+                </div>
+            @endif
+            <div class="receipt-row bold">
+                <span>Tipe Pengiriman:</span>
+                <span style="border: 1px solid #000; padding: 0 4px;">{{ strtoupper($kiriminAjaLabel['shipping_type']) }}</span>
+            </div>
+            @if($kiriminAjaLabel['is_cod'])
+                <div class="receipt-row bold">
+                    <span>Nilai COD:</span>
+                    <span class="font-mono">Rp {{ number_format($kiriminAjaLabel['cod_value'], 0, ',', '.') }}</span>
+                </div>
+            @endif
+            <div class="receipt-row">
+                <span>Sorting Code:</span>
+                <span class="font-mono bold">{{ $kiriminAjaLabel['sorting_code'] }}</span>
+            </div>
+            <div class="receipt-row">
+                <span>Berat / Qty:</span>
+                <span class="font-mono bold">{{ number_format($kiriminAjaLabel['shipment_weight_gr'], 0, ',', '.') }} gram / {{ $kiriminAjaLabel['item_quantity'] }} Item</span>
+            </div>
+            @if($kiriminAjaLabel['has_insurance'])
+                <div class="receipt-row bold">
+                    <span>Asuransi:</span>
+                    <span class="font-mono">YA (Rp {{ number_format($kiriminAjaLabel['insurance_amount'], 0, ',', '.') }})</span>
+                </div>
+            @endif
+            <div class="receipt-row" style="border-top: 1px dashed #000; padding-top: 3px; margin-top: 3px;">
+                <span>Rute Kota:</span>
+                <span class="bold" style="text-align: right;">{{ $kiriminAjaLabel['origin_city'] }} &rarr; {{ $kiriminAjaLabel['destination_city'] }}</span>
+            </div>
+
+            <!-- 8. Sender Details -->
+            <div style="border-top: 1px dashed #000; padding-top: 3px; margin-top: 3px; font-size: 0.9em;">
+                <div class="bold">PENGIRIM (SENDER):</div>
+                <div>{{ $kiriminAjaLabel['sender']['name'] }} ({{ $kiriminAjaLabel['sender']['phone'] }})</div>
+                <div>{{ $kiriminAjaLabel['sender']['address'] }}</div>
+                <div>Kode Pos: <span class="font-mono bold">{{ $kiriminAjaLabel['sender']['postal_code'] }}</span></div>
+            </div>
+
+            <!-- 9. Recipient Details -->
+            <div style="border-top: 1px dashed #000; padding-top: 3px; margin-top: 3px; font-size: 0.9em;">
+                <div class="bold">PENERIMA (RECIPIENT):</div>
+                <div class="bold">{{ $kiriminAjaLabel['recipient']['name'] }} ({{ $kiriminAjaLabel['recipient']['phone'] }})</div>
+                <div>{{ $kiriminAjaLabel['recipient']['address'] }}</div>
+                <div>Kode Pos: <span class="font-mono bold">{{ $kiriminAjaLabel['recipient']['postal_code'] }}</span></div>
+                @if(!empty($kiriminAjaLabel['recipient']['address_note']))
+                    <div><strong>Patokan/Gang:</strong> {{ $kiriminAjaLabel['recipient']['address_note'] }}</div>
+                @endif
+            </div>
+
+            <!-- 10. Item Information Summary -->
+            <div style="border-top: 1px dashed #000; padding-top: 3px; margin-top: 3px; font-size: 0.88em;">
+                <div class="bold">ISI PAKET ({{ $kiriminAjaLabel['item_quantity'] }} Item):</div>
+                @foreach($kiriminAjaLabel['items_summary'] as $sIt)
+                    <div class="receipt-row" style="margin-bottom: 1px;">
+                        <span>{{ $sIt['qty'] }}x {{ $sIt['name'] }}</span>
+                        <span class="font-mono">Rp {{ number_format($sIt['subtotal'], 0, ',', '.') }}</span>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <div class="divider-dashed"></div>
 
-    <!-- QR Code Trace & Footer -->
+    <!-- QR Code Point Pelanggan Setia & Footer -->
     <div class="receipt-footer text-center">
-        <div class="qr-container my-2">
-            <img src="{{ $qrApiUrl }}" alt="QR Code Trace" class="qr-code-img">
-        </div>
-        <div class="qr-label font-mono">SCAN UNTUK LACAK STATUS PESANAN</div>
-        <div class="trace-link font-mono">{{ $traceUrl }}</div>
+        @if(!empty($loyaltyQr['show_qr']) && !empty($qrPointApiUrl))
+            <div class="qr-label font-mono bold" style="font-size: 0.88em; margin-top: 4px;">
+                {{ $loyaltyQr['headline'] }}
+            </div>
+            <div class="qr-container my-2">
+                <img src="{{ $qrPointApiUrl }}" alt="QR Point Pelanggan Setia" class="qr-code-img">
+            </div>
+            <div class="qr-label bold" style="font-size: 0.8em; line-height: 1.3; margin-bottom: 3px;">
+                {{ $loyaltyQr['cta_text'] }}
+            </div>
+            <div class="font-mono bold" style="font-size: 0.85em; border: 1px dashed #000; display: inline-block; padding: 2px 8px; margin-bottom: 4px;">
+                +{{ $loyaltyQr['claimable_points'] }} POIN PELANGGAN SETIA
+            </div>
+        @elseif(!empty($loyaltyQr['already_loyalty']) || !empty($loyaltyQr['already_claimed']))
+            <div style="border: 1px dashed #000; padding: 6px; margin: 6px 0; font-size: 0.82em;">
+                <div class="bold">*** PELANGGAN SETIA NAUMIL ***</div>
+                @if(($loyaltyQr['points_earned'] ?? 0) > 0)
+                    <div>Pesanan ini sudah mendapatkan <strong>+{{ $loyaltyQr['points_earned'] }} Poin</strong> otomatis. Tidak perlu scan QR lagi!</div>
+                @else
+                    <div>Terima kasih telah menjadi Pelanggan Setia! Poin pesanan sudah tercatat di akun Anda.</div>
+                @endif
+            </div>
+        @endif
 
         <div class="divider-double my-2"></div>
 
