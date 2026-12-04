@@ -127,6 +127,14 @@ return [
             'path' => storage_path('logs/laravel.log'),
         ],
 
+        'kiriminaja' => [
+            'driver' => env('KIRIMINAJA_LOG_DRIVER', 'daily'),
+            'path' => storage_path('logs/kiriminaja.log'),
+            'level' => 'debug',
+            'days' => (int) env('KIRIMINAJA_LOG_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
     ],
 
 ];

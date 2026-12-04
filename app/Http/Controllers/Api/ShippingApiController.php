@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Services\GeoService;
 use App\Services\KiriminAja\KiriminAjaClient;
 use App\Services\KiriminAja\KiriminAjaException;
+use App\Services\KiriminAja\KiriminAjaLogger;
 use App\Services\KiriminAja\ShippingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -178,25 +179,58 @@ class ShippingApiController extends Controller
 
     public function webhook(Request $request, ShippingService $shipping): JsonResponse
     {
+        $startedAt = microtime(true);
+        $authHeader = trim((string) $request->header('Authorization', ''));
+        $payload = $request->all();
+        $headersSnapshot = [
+            'Authorization' => $authHeader !== '' ? $authHeader : '(kosong)',
+            'Content-Type' => (string) $request->header('Content-Type', ''),
+            'User-Agent' => (string) $request->header('User-Agent', ''),
+        ];
+
         $configuredKey = (string) config('kiriminaja.api_key');
         if ($configuredKey !== '') {
-            $authHeader = trim((string) $request->header('Authorization', ''));
             if (!hash_equals('Bearer ' . $configuredKey, $authHeader)) {
-                Log::warning('[KiriminAja webhook] Unauthorized attempt');
-                return response()->json([
+                $responseBody = [
                     'status' => false,
                     'message' => 'Unauthorized',
-                ], 401);
+                ];
+                KiriminAjaLogger::logWebhook(
+                    method: $request->method(),
+                    fullUrl: $request->fullUrl(),
+                    ipAddress: (string) $request->ip(),
+                    authorization: $authHeader,
+                    requestHeaders: $headersSnapshot,
+                    requestPayload: $payload,
+                    responseStatus: 401,
+                    responseBody: $responseBody,
+                    durationMs: (microtime(true) - $startedAt) * 1000,
+                    note: 'Authorization header tidak cocok dengan KIRIMINAJA_API_KEY',
+                );
+                Log::warning('[KiriminAja webhook] Unauthorized attempt');
+                return response()->json($responseBody, 401);
             }
         }
 
-        $payload = $request->all();
         $updated = $shipping->handleWebhook($payload);
-
-        return response()->json([
+        $responseBody = [
             'status' => true,
             'updated' => $updated,
-        ]);
+        ];
+
+        KiriminAjaLogger::logWebhook(
+            method: $request->method(),
+            fullUrl: $request->fullUrl(),
+            ipAddress: (string) $request->ip(),
+            authorization: $authHeader,
+            requestHeaders: $headersSnapshot,
+            requestPayload: $payload,
+            responseStatus: 200,
+            responseBody: $responseBody,
+            durationMs: (microtime(true) - $startedAt) * 1000,
+        );
+
+        return response()->json($responseBody);
     }
 
     protected function errorResponse(KiriminAjaException $e): JsonResponse

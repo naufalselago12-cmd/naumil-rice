@@ -67,22 +67,83 @@ class KiriminAjaClient
     /**
      * @return array<string,mixed>
      */
-    protected function request(string $method, string $path, array $data = []): array
+    protected function request(string $method, string $path, array $data = [], ?string $title = null): array
     {
+        $upperMethod = strtoupper($method);
+        $resolvedTitle = $title ?: KiriminAjaLogger::resolveTitle($upperMethod, $path);
+        $fullUrl = $this->baseUrl() . '/' . ltrim($path, '/');
+        $authorization = $this->apiKey !== '' ? 'Bearer ' . $this->apiKey : '(kosong - belum dikonfigurasi)';
+        $startedAt = microtime(true);
+
         try {
             $http = $this->http();
-            $response = match (strtoupper($method)) {
+            $response = match ($upperMethod) {
                 'GET' => $http->get($path, $data),
                 'DELETE' => $http->delete($path, $data),
-                default => $http->send(strtoupper($method), $path, ['json' => (object) $data]),
+                default => $http->send($upperMethod, $path, ['json' => (object) $data]),
             };
         } catch (ConnectionException $e) {
+            $durationMs = (microtime(true) - $startedAt) * 1000;
+            KiriminAjaLogger::logOutgoing(
+                title: $resolvedTitle,
+                method: $upperMethod,
+                fullUrl: $fullUrl,
+                environment: $this->environment,
+                authorization: $authorization,
+                requestData: $data,
+                statusCode: 0,
+                responseBody: null,
+                durationMs: $durationMs,
+                errorMessage: 'ConnectionException: ' . $e->getMessage(),
+            );
             Log::warning('[KiriminAja] connection error', ['path' => $path, 'error' => $e->getMessage()]);
             throw new KiriminAjaException('Tidak dapat terhubung ke layanan pengiriman. Coba lagi beberapa saat lagi.', 0);
+        } catch (KiriminAjaException $e) {
+            $durationMs = (microtime(true) - $startedAt) * 1000;
+            KiriminAjaLogger::logOutgoing(
+                title: $resolvedTitle,
+                method: $upperMethod,
+                fullUrl: $fullUrl,
+                environment: $this->environment,
+                authorization: $authorization,
+                requestData: $data,
+                statusCode: $e->status ?: 0,
+                responseBody: $e->body,
+                durationMs: $durationMs,
+                errorMessage: $e->getMessage(),
+            );
+            throw $e;
         }
 
-        $body = $response->json();
-        $body = is_array($body) ? $body : [];
+        $durationMs = (microtime(true) - $startedAt) * 1000;
+        $rawBody = $response->body();
+        $jsonBody = $response->json();
+        $body = is_array($jsonBody) ? $jsonBody : [];
+        $logResponseBody = is_array($jsonBody) ? $jsonBody : $rawBody;
+
+        $errorMessage = null;
+        if ($response->status() === 429) {
+            $errorMessage = 'Rate limit tercapai (HTTP 429)';
+        } elseif (in_array($response->status(), [401, 403], true)) {
+            $errorMessage = 'Authorization ditolak (HTTP ' . $response->status() . ')';
+        } elseif ($response->failed()) {
+            $errorMessage = $this->extractMessage($body) ?: 'HTTP Error ' . $response->status();
+        } elseif (array_key_exists('status', $body) && $body['status'] === false) {
+            $errorMessage = $this->extractMessage($body) ?: 'KiriminAja mengembalikan status:false';
+        }
+
+        KiriminAjaLogger::logOutgoing(
+            title: $resolvedTitle,
+            method: $upperMethod,
+            fullUrl: $fullUrl,
+            environment: $this->environment,
+            authorization: $authorization,
+            requestData: $data,
+            statusCode: $response->status(),
+            responseBody: $logResponseBody,
+            durationMs: $durationMs,
+            errorMessage: $errorMessage,
+        );
 
         if ($response->status() === 429) {
             throw new KiriminAjaException('Layanan pengiriman sedang sibuk (batas permintaan tercapai). Coba lagi dalam 1 menit.', 429, $body);

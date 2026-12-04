@@ -29,6 +29,12 @@ return [
 
     'timeout' => (int) env('KIRIMINAJA_TIMEOUT', 25),
 
+    // Logging khusus seluruh hit API & webhook KiriminAja (storage/logs/kiriminaja-YYYY-MM-DD.log)
+    'logging' => [
+        'enabled' => env('KIRIMINAJA_LOG_ENABLED', true),
+        'channel' => env('KIRIMINAJA_LOG_CHANNEL', 'kiriminaja'),
+    ],
+
     // Data wilayah jarang berubah & sandbox dibatasi 10 request/menit -> wajib di-cache.
     'cache' => [
         'coverage_ttl' => (int) env('KIRIMINAJA_CACHE_COVERAGE', 86400),   // detik (1 hari)
