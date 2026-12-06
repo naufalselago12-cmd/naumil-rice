@@ -325,6 +325,14 @@ class ShippingService
         if (!in_array($order->payment_status, ['paid', 'verified'], true)) {
             throw new KiriminAjaException('Pesanan belum dibayar. Verifikasi pembayaran terlebih dahulu sebelum membuat pengiriman.', 422);
         }
+        $topup = $order->shipping_change_request['topup'] ?? null;
+        if (is_array($topup) && !empty($topup['required']) && ($topup['status'] ?? 'unpaid') !== 'paid') {
+            $amt = number_format((float) ($topup['amount'] ?? 0), 0, ',', '.');
+            throw new KiriminAjaException(
+                "Pembeli belum melunasi kekurangan selisih ongkir sebesar Rp {$amt}. Tunggu pembayaran kekurangan lunas sebelum membuat pickup.",
+                422
+            );
+        }
 
         $type = $order->shipping_type;
         $partnerOrderId = $this->partnerOrderId($order);
@@ -929,7 +937,26 @@ class ShippingService
         $oldService = (string) ($order->shipping_service_name ?: '-');
         $oldCost = (float) ($order->shipping_cost ?? 0);
         $newCost = (float) ($matched['cost'] ?? 0);
+        $costDiff = $newCost - $oldCost;
         $newTotal = max(0, (float) $order->subtotal - (float) $order->discount_amount) + $newCost;
+
+        $newCourierLabel = strtoupper((string) $matched['courier']);
+        $newServiceLabel = (string) ($matched['service_name'] ?? $matched['service_type']);
+        $isOrderPaid = in_array($order->payment_status, ['paid', 'verified'], true);
+
+        // Jika pesanan sudah dibayar dan ongkir baru lebih mahal -> buat tagihan selisih di Payment Gateway
+        $topupMeta = null;
+        $refundDiff = 0.0;
+        if ($isOrderPaid && $costDiff > 0) {
+            $topupAmount = (int) round($costDiff);
+            $topupMeta = $this->createShortfallGatewayPayment(
+                $order,
+                $topupAmount,
+                "{$newCourierLabel} {$newServiceLabel}"
+            );
+        } elseif ($isOrderPaid && $costDiff < 0) {
+            $refundDiff = abs($costDiff);
+        }
 
         $payload = is_array($order->ka_payload) ? $order->ka_payload : [];
         $existingSc = is_array($payload['service_change'] ?? null) ? $payload['service_change'] : [];
@@ -939,7 +966,9 @@ class ShippingService
             'changed_at' => now()->toIso8601String(),
             'changed_by' => $actor,
             'previous_shipping_cost' => $oldCost,
-            'shipping_cost_diff' => $newCost - $oldCost,
+            'shipping_cost_diff' => $costDiff,
+            'refund_diff' => $refundDiff,
+            'topup' => $topupMeta,
         ]);
 
         $order->update([
@@ -955,20 +984,27 @@ class ShippingService
         ]);
 
         $actorLabel = $actor === 'customer' ? 'Pembeli' : 'Admin/Kasir';
-        $newCourierLabel = strtoupper((string) $matched['courier']);
-        $newServiceLabel = (string) ($matched['service_name'] ?? $matched['service_type']);
+        $extraNote = '';
+        if ($topupMeta && !empty($topupMeta['required'])) {
+            $extraNote = ' Menunggu pelunasan kekurangan ongkir Rp ' . number_format((float) $topupMeta['amount'], 0, ',', '.') . '.';
+        } elseif ($refundDiff > 0) {
+            $extraNote = ' Kelebihan ongkir Rp ' . number_format($refundDiff, 0, ',', '.') . ' dicatat untuk pengembalian selisih.';
+        } else {
+            $extraNote = ' Siap dibuat pickup ulang.';
+        }
 
         OrderStatusLog::create([
             'order_id' => $order->id,
             'status' => $order->status,
             'note' => sprintf(
-                '%s mengganti layanan KiriminAja dari %s — %s menjadi %s — %s (Ongkir Rp %s). Siap dibuat pickup ulang.',
+                '%s mengganti layanan KiriminAja dari %s — %s menjadi %s — %s (Ongkir Rp %s).%s',
                 $actorLabel,
                 $oldCourier,
                 $oldService,
                 $newCourierLabel,
                 $newServiceLabel,
-                number_format($newCost, 0, ',', '.')
+                number_format($newCost, 0, ',', '.'),
+                $extraNote
             ),
         ]);
 
@@ -978,6 +1014,140 @@ class ShippingService
             broadcast(new \App\Events\OrderStatusUpdated($fresh));
         } catch (\Throwable $e) {
             // Reverb mungkin tidak berjalan
+        }
+
+        return $fresh;
+    }
+
+    /**
+     * Buat transaksi Payment Gateway (Midtrans / Mayar.id) khusus untuk kekurangan selisih ongkir.
+     */
+    protected function createShortfallGatewayPayment(Order $order, int $amount, string $courierLabel): array
+    {
+        $store = $order->store;
+        $base = [
+            'required' => true,
+            'amount' => $amount,
+            'status' => 'unpaid',
+            'gateway_provider' => 'manual',
+            'payment_id' => null,
+            'payment_url' => null,
+            'snap_token' => null,
+            'created_at' => now()->toIso8601String(),
+            'paid_at' => null,
+            'error' => null,
+        ];
+
+        if (!$store) {
+            return $base;
+        }
+
+        $shortTs = substr((string) time(), -6);
+        $topupOrderId = Str::limit($order->order_number, 36, '') . '-SHIP-' . $shortTs;
+
+        if ($store->hasMidtransConfigured() && ($store->isMidtrans() || !$store->hasMayarConfigured())) {
+            $res = (new \App\Services\MidtransPaymentService())
+                ->createShippingTopupTransaction($store, $order, $amount, $topupOrderId, $courierLabel);
+            if (!empty($res['success'])) {
+                return array_merge($base, [
+                    'gateway_provider' => Store::GATEWAY_PROVIDER_MIDTRANS,
+                    'payment_id' => $res['payment_id'] ?? $topupOrderId,
+                    'payment_url' => $res['payment_url'] ?? null,
+                    'snap_token' => $res['snap_token'] ?? null,
+                ]);
+            }
+            $base['error'] = $res['message'] ?? null;
+        } elseif ($store->hasMayarConfigured()) {
+            $res = (new \App\Services\MayarPaymentService())
+                ->createShippingTopupLink($store, $order, $amount, $courierLabel);
+            if (!empty($res['success'])) {
+                return array_merge($base, [
+                    'gateway_provider' => Store::GATEWAY_PROVIDER_MAYAR,
+                    'payment_id' => $res['payment_id'] ?? null,
+                    'payment_url' => $res['payment_url'] ?? null,
+                    'snap_token' => null,
+                ]);
+            }
+            $base['error'] = $res['message'] ?? null;
+        }
+
+        return $base;
+    }
+
+    /**
+     * Sinkronisasi status pembayaran kekurangan selisih ongkir ke Midtrans / Mayar.id.
+     */
+    public function syncShippingTopupPayment(Order $order): array
+    {
+        $order->loadMissing(['store', 'client']);
+        $sc = $order->shipping_change_request;
+        $topup = is_array($sc['topup'] ?? null) ? $sc['topup'] : null;
+
+        if (!$topup) {
+            return ['paid' => true, 'message' => 'Tidak ada tagihan kekurangan ongkir.', 'order' => $order];
+        }
+        if (($topup['status'] ?? '') === 'paid' || empty($topup['required'])) {
+            return ['paid' => true, 'message' => 'Pembayaran kekurangan ongkir sudah LUNAS.', 'order' => $order];
+        }
+
+        $store = $order->store;
+        $provider = (string) ($topup['gateway_provider'] ?? '');
+        $paymentId = (string) ($topup['payment_id'] ?? '');
+
+        if ($store && $provider === Store::GATEWAY_PROVIDER_MIDTRANS && $paymentId !== '') {
+            $res = (new \App\Services\MidtransPaymentService())->checkOrderStatusByOrderId($store, $paymentId);
+            if (!empty($res['is_paid'])) {
+                $updated = $this->markShippingTopupPaid($order, 'Sinkronisasi Midtrans');
+                return ['paid' => true, 'message' => 'Pembayaran kekurangan ongkir LUNAS via Midtrans!', 'order' => $updated];
+            }
+            return ['paid' => false, 'message' => $res['message'] ?? 'Menunggu pembayaran kekurangan ongkir...', 'order' => $order];
+        }
+
+        if ($store && $provider === Store::GATEWAY_PROVIDER_MAYAR && $paymentId !== '') {
+            $res = (new \App\Services\MayarPaymentService())->checkPaymentStatusById($store, $paymentId);
+            if (!empty($res['is_paid'])) {
+                $updated = $this->markShippingTopupPaid($order, 'Sinkronisasi Mayar.id');
+                return ['paid' => true, 'message' => 'Pembayaran kekurangan ongkir LUNAS via Mayar.id!', 'order' => $updated];
+            }
+            return ['paid' => false, 'message' => $res['message'] ?? 'Menunggu pembayaran kekurangan ongkir...', 'order' => $order];
+        }
+
+        return ['paid' => false, 'message' => 'Pembayaran kekurangan ongkir belum terkonfirmasi lunas.', 'order' => $order];
+    }
+
+    /**
+     * Tandai kekurangan selisih ongkir sebagai LUNAS.
+     */
+    public function markShippingTopupPaid(Order $order, string $via = 'Payment Gateway'): Order
+    {
+        $payload = is_array($order->ka_payload) ? $order->ka_payload : [];
+        $sc = is_array($payload['service_change'] ?? null) ? $payload['service_change'] : [];
+        $topup = is_array($sc['topup'] ?? null) ? $sc['topup'] : null;
+
+        if (!$topup || ($topup['status'] ?? '') === 'paid') {
+            return $order;
+        }
+
+        $topup['status'] = 'paid';
+        $topup['required'] = false;
+        $topup['paid_at'] = now()->toIso8601String();
+        $sc['topup'] = $topup;
+        $payload['service_change'] = $sc;
+
+        $order->update(['ka_payload' => $payload]);
+
+        OrderStatusLog::create([
+            'order_id' => $order->id,
+            'status' => $order->status,
+            'note' => 'Pembayaran kekurangan selisih ongkir Rp '
+                . number_format((float) ($topup['amount'] ?? 0), 0, ',', '.')
+                . " telah LUNAS ({$via}). Pickup KiriminAja siap diproses.",
+        ]);
+
+        $fresh = $order->fresh(['store', 'client', 'items.menu', 'statusLogs', 'campaign']);
+        try {
+            broadcast(new \App\Events\OrderStatusUpdated($fresh));
+        } catch (\Throwable $e) {
         }
 
         return $fresh;

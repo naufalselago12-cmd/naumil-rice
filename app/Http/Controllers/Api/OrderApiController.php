@@ -858,6 +858,18 @@ class OrderApiController extends Controller
             }
         }
 
+        // Auto-sync pembayaran kekurangan selisih ongkir jika masih unpaid
+        $topupMeta = $order->shipping_change_request['topup'] ?? null;
+        if (is_array($topupMeta) && !empty($topupMeta['required']) && ($topupMeta['status'] ?? 'unpaid') !== 'paid' && !empty($topupMeta['payment_id'])) {
+            try {
+                $syncRes = app(\App\Services\KiriminAja\ShippingService::class)->syncShippingTopupPayment($order);
+                if (!empty($syncRes['paid']) && !empty($syncRes['order'])) {
+                    $order = $syncRes['order'];
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -944,15 +956,25 @@ class OrderApiController extends Controller
                 'customer'
             );
 
+            $topup = $updated->shipping_change_request['topup'] ?? null;
+            $needsTopup = is_array($topup) && !empty($topup['required']) && ($topup['status'] ?? 'unpaid') !== 'paid';
+            $msg = 'Layanan pengiriman berhasil diganti ke '
+                . strtoupper((string) $updated->shipping_courier)
+                . ' — ' . ($updated->shipping_service_name ?: $updated->shipping_service_type) . '.';
+            if ($needsTopup) {
+                $msg .= ' Silakan selesaikan pembayaran kekurangan ongkir sebesar Rp '
+                    . number_format((float) ($topup['amount'] ?? 0), 0, ',', '.') . '.';
+            } else {
+                $msg .= ' Admin toko dapat segera memproses pickup ulang.';
+            }
+
             return response()->json([
                 'success' => true,
-                'message' => 'Layanan pengiriman berhasil diganti ke '
-                    . strtoupper((string) $updated->shipping_courier)
-                    . ' — ' . ($updated->shipping_service_name ?: $updated->shipping_service_type)
-                    . '. Admin toko dapat segera memproses pickup ulang.',
+                'message' => $msg,
                 'data' => [
                     'order' => $updated,
                     'shipping_change_request' => $updated->shipping_change_request,
+                    'topup' => $topup,
                 ],
             ]);
         } catch (\App\Services\KiriminAja\KiriminAjaException $e) {
@@ -961,6 +983,28 @@ class OrderApiController extends Controller
                 'message' => $e->getMessage(),
             ], ($e->getCode() >= 400 && $e->getCode() < 600) ? $e->getCode() : 422);
         }
+    }
+
+    /**
+     * Sinkronkan status pembayaran kekurangan selisih ongkir dari Storefront.
+     */
+    public function syncShippingTopup(string $orderKey, \App\Services\KiriminAja\ShippingService $shipping)
+    {
+        $order = $this->findOrderByKey($orderKey);
+        if (!$order) {
+            return response()->json(['success' => false, 'message' => 'Pesanan tidak ditemukan.'], 404);
+        }
+
+        $res = $shipping->syncShippingTopupPayment($order);
+
+        return response()->json([
+            'success' => true,
+            'paid' => (bool) ($res['paid'] ?? false),
+            'message' => $res['message'] ?? '',
+            'data' => [
+                'order' => $res['order'] ?? $order->fresh(['store', 'client', 'items.menu', 'statusLogs', 'campaign']),
+            ],
+        ]);
     }
 
     protected function findOrderByKey(string $orderKey): ?Order

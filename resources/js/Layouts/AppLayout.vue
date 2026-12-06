@@ -83,11 +83,17 @@
       <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
         <div class="d-flex align-items-center gap-2">
           <span class="badge bg-danger text-white font-mono px-2 py-1">
-            <i class="fa-solid fa-triangle-exclamation me-1"></i> Ganti Kurir Diperlukan
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>
+            {{ shippingChangeAlert.mode === 'topup' ? 'Kekurangan Ongkir' : 'Ganti Kurir Diperlukan' }}
           </span>
           <span class="small text-dark">
             <strong>Order #{{ shippingChangeAlert.order_number }}</strong> —
-            Layanan <strong>{{ shippingChangeAlert.failedLabel }}</strong> tidak ditemukan. Silakan pilih layanan pengiriman pengganti.
+            <template v-if="shippingChangeAlert.mode === 'topup'">
+              Silakan lunasi selisih ongkir sebesar <strong>Rp {{ formatNavPrice(shippingChangeAlert.topupAmount) }}</strong> agar kurir dapat segera dipickup.
+            </template>
+            <template v-else>
+              Layanan <strong>{{ shippingChangeAlert.failedLabel }}</strong> tidak ditemukan. Silakan pilih layanan pengiriman pengganti.
+            </template>
           </span>
         </div>
         <div class="d-flex align-items-center gap-2">
@@ -95,7 +101,8 @@
             :href="'/trace/' + shippingChangeAlert.order_number + '?action=change-shipping'"
             class="btn btn-danger btn-sm fw-bold px-3 shadow-sm text-decoration-none"
           >
-            <i class="fa-solid fa-truck-fast me-1"></i> Ganti Layanan Kurir
+            <i class="fa-solid fa-truck-fast me-1"></i>
+            {{ shippingChangeAlert.mode === 'topup' ? 'Bayar Kekurangan Ongkir' : 'Ganti Layanan Kurir' }}
           </Link>
         </div>
       </div>
@@ -283,10 +290,18 @@ const checkActiveDeliveryOrderAlert = async () => {
       const failed = sc.failed_service || {}
       const failedLabel = `${String(failed.courier || order.shipping_courier || '').toUpperCase()} — ${failed.service_name || order.shipping_service_name || '-'}`
       shippingChangeAlert.value = {
+        mode: 'change',
         order_id: order.id,
         order_number: order.order_number,
         reason: sc.reason,
         failedLabel,
+      }
+    } else if (sc?.topup && sc.topup.required && sc.topup.status !== 'paid') {
+      shippingChangeAlert.value = {
+        mode: 'topup',
+        order_id: order.id,
+        order_number: order.order_number,
+        topupAmount: sc.topup.amount || 0,
       }
     } else {
       shippingChangeAlert.value = null

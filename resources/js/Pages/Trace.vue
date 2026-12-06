@@ -208,6 +208,89 @@
           <div class="small fw-semibold">{{ shippingChangeSuccess }}</div>
         </div>
 
+        <!-- SHIPPING SHORTFALL (TOPUP) PAYMENT GATEWAY CARD -->
+        <div
+          v-if="!orderData.is_rejected && shippingTopupPending"
+          id="shipping-topup-card"
+          class="card p-4 mb-4 border-2 border-primary shadow-sm"
+          style="background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);"
+        >
+          <div class="d-flex align-items-start gap-3 mb-3">
+            <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center flex-shrink-0" style="width: 48px; height: 48px;">
+              <i class="fa-solid fa-credit-card fs-5"></i>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                <span class="badge bg-warning text-dark font-mono">MENUNGGU PEMBAYARAN SELISIH ONGKIR</span>
+                <span class="badge bg-dark font-mono">Order ID #{{ orderData.order?.id }}</span>
+              </div>
+              <h4 class="fw-bold text-primary mb-1 fs-5">
+                Bayar Kekurangan Ongkir: Rp {{ formatNumber(shippingTopupInfo?.amount) }}
+              </h4>
+              <p class="small text-dark mb-0" style="line-height: 1.5;">
+                Layanan pengiriman baru (<strong>{{ String(orderData.order?.shipping_courier || '').toUpperCase() }} — {{ orderData.order?.shipping_service_name || '-' }}</strong>)
+                memiliki selisih ongkir sebesar <strong class="text-danger font-mono">Rp {{ formatNumber(shippingTopupInfo?.amount) }}</strong> dari pembayaran awal Anda.
+                Silakan lunasi selisihnya saja agar admin toko dapat segera membuat pickup kurir.
+              </p>
+            </div>
+          </div>
+
+          <div v-if="topupSyncMessage" class="alert py-2 px-3 small mb-3" :class="topupSyncError ? 'alert-danger' : 'alert-info'">
+            {{ topupSyncMessage }}
+          </div>
+
+          <div class="d-grid gap-2">
+            <a
+              v-if="shippingTopupInfo?.payment_url"
+              :href="shippingTopupInfo.payment_url"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-danger py-2 fw-bold text-white d-flex align-items-center justify-content-center gap-2 text-decoration-none shadow-sm"
+            >
+              <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              <span>
+                Bayar Kekurangan via {{ shippingTopupInfo.gateway_provider === 'mayar' ? 'Mayar.id' : 'Midtrans' }}
+                (Rp {{ formatNumber(shippingTopupInfo.amount) }})
+              </span>
+            </a>
+            <div v-else class="alert alert-warning small py-2 mb-0">
+              <i class="fa-solid fa-circle-info me-1"></i>
+              Link Payment Gateway otomatis tidak tersedia{{ shippingTopupInfo?.error ? ' (' + shippingTopupInfo.error + ')' : '' }}.
+              Silakan hubungi toko untuk menyelesaikan selisih ongkir sebesar <strong>Rp {{ formatNumber(shippingTopupInfo?.amount) }}</strong>.
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-outline-primary btn-sm fw-bold"
+              :disabled="syncingTopup"
+              @click="syncShippingTopup"
+            >
+              <span v-if="syncingTopup"><i class="fa-solid fa-spinner fa-spin me-1"></i> Mengecek Status Pembayaran...</span>
+              <span v-else><i class="fa-solid fa-rotate me-1"></i> Cek Status Pembayaran Selisih Ongkir</span>
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-else-if="!orderData.is_rejected && shippingTopupInfo?.status === 'paid'"
+          class="alert alert-success d-flex align-items-center gap-2 mb-4 shadow-sm"
+        >
+          <i class="fa-solid fa-circle-check fs-5"></i>
+          <div class="small fw-semibold">
+            Pembayaran kekurangan ongkir sebesar <strong>Rp {{ formatNumber(shippingTopupInfo.amount) }}</strong> telah LUNAS. Pickup kurir siap diproses oleh toko.
+          </div>
+        </div>
+
+        <div
+          v-if="!orderData.is_rejected && Number(shippingChangeInfo?.refund_diff || 0) > 0"
+          class="alert alert-info d-flex align-items-center gap-2 mb-4 shadow-sm"
+        >
+          <i class="fa-solid fa-money-bill-transfer fs-5"></i>
+          <div class="small">
+            Terdapat kelebihan ongkir sebesar <strong>Rp {{ formatNumber(shippingChangeInfo.refund_diff) }}</strong> dari penggantian layanan pengiriman. Silakan hubungi admin toko untuk pengembalian selisih.
+          </div>
+        </div>
+
         <!-- QUEUE POSITION & LIVE COOKING STATUS CARD -->
         <div v-if="orderData.queue_info && !orderData.is_rejected" class="card p-4 mb-4 border-2 shadow-sm" 
              :class="orderData.queue_info.is_preorder ? (orderData.order?.status === 'Order Ready' ? 'border-success bg-success-subtle' : 'border-danger bg-danger-subtle') : (orderData.queue_info.is_in_queue ? 'border-primary bg-primary-subtle' : 'border-success bg-success-subtle')">
@@ -1206,6 +1289,39 @@ const shippingChangeRequired = computed(() => {
     shippingChangeInfo.value?.required
   )
 })
+
+const shippingTopupInfo = computed(() => {
+  return shippingChangeInfo.value?.topup || null
+})
+
+const shippingTopupPending = computed(() => {
+  const t = shippingTopupInfo.value
+  return Boolean(t && t.required && t.status !== 'paid')
+})
+
+const syncingTopup = ref(false)
+const topupSyncMessage = ref('')
+const topupSyncError = ref(false)
+
+const syncShippingTopup = async () => {
+  const ord = orderData.value?.order
+  if (!ord?.id) return
+  try {
+    syncingTopup.value = true
+    topupSyncMessage.value = ''
+    topupSyncError.value = false
+    const res = await axios.post(`/api/v1/orders/${ord.id}/sync-shipping-topup`)
+    topupSyncMessage.value = res.data?.message || 'Status diperbarui.'
+    topupSyncError.value = !res.data?.paid
+    await silentRefresh()
+    window.dispatchEvent(new CustomEvent('naumil-shipping-alert-refresh'))
+  } catch (err) {
+    topupSyncError.value = true
+    topupSyncMessage.value = err.response?.data?.message || 'Gagal mengecek status pembayaran.'
+  } finally {
+    syncingTopup.value = false
+  }
+}
 
 const syncDeliveryOrderLocalCache = (ord) => {
   try {

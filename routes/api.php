@@ -40,6 +40,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/orders/{orderNumber}/cancel', [OrderApiController::class, 'cancelOrder']);
     Route::get('/orders/{orderKey}/shipping-change-options', [OrderApiController::class, 'shippingChangeOptions']);
     Route::post('/orders/{orderKey}/change-shipping-service', [OrderApiController::class, 'changeShippingService']);
+    Route::post('/orders/{orderKey}/sync-shipping-topup', [OrderApiController::class, 'syncShippingTopup']);
     Route::get('/orders/kds', [OrderApiController::class, 'kdsQueue']);
     Route::patch('/orders/{id}/status', [OrderApiController::class, 'updateStatus']);
 

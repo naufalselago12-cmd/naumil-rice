@@ -191,6 +191,8 @@ class Order extends Model
             'changed_by' => $sc['changed_by'] ?? null,
             'previous_shipping_cost' => isset($sc['previous_shipping_cost']) ? (float) $sc['previous_shipping_cost'] : null,
             'shipping_cost_diff' => isset($sc['shipping_cost_diff']) ? (float) $sc['shipping_cost_diff'] : null,
+            'refund_diff' => isset($sc['refund_diff']) ? (float) $sc['refund_diff'] : 0.0,
+            'topup' => is_array($sc['topup'] ?? null) ? $sc['topup'] : null,
         ];
     }
 

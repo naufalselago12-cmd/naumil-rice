@@ -83,8 +83,11 @@ class MidtransWebhookController extends Controller
             ], 200);
         }
 
-        // 3. Resolve Order
-        $order = Order::with(['store', 'client'])->where('order_number', $orderId)->first();
+        // 3. Resolve Order (termasuk transaksi topup selisih ongkir berakhiran "-SHIP-xxxxxx")
+        $isShippingTopup = str_contains($orderId, '-SHIP-');
+        $baseOrderNumber = $isShippingTopup ? explode('-SHIP-', $orderId, 2)[0] : $orderId;
+
+        $order = Order::with(['store', 'client'])->where('order_number', $baseOrderNumber)->first();
         if (!$order) {
             // Also attempt strip prefixes or find by payment_id
             $order = Order::with(['store', 'client'])->where('payment_id', $orderId)->first();
@@ -93,6 +96,27 @@ class MidtransWebhookController extends Controller
         $service = new MidtransPaymentService();
         $isSettled = ($transactionStatus === 'settlement')
             || ($transactionStatus === 'capture' && $fraudStatus === 'accept');
+
+        // 3a. Settlement untuk pembayaran kekurangan selisih ongkir KiriminAja
+        if ($order && $isShippingTopup) {
+            $store = $order->store;
+            if ($store && !empty($incomingSignature)) {
+                $serverKey = trim($store->active_midtrans_server_key ?? '');
+                if ($serverKey !== '' && !$service->verifySignature($payload, $serverKey)) {
+                    return response()->json(['status' => 'error', 'message' => 'Invalid signature key'], 401);
+                }
+            }
+            if ($isSettled) {
+                app(\App\Services\KiriminAja\ShippingService::class)
+                    ->markShippingTopupPaid($order, 'Webhook Midtrans (' . $paymentType . ')');
+            }
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Shipping topup notification processed',
+                'order_id' => $orderId,
+                'transaction_status' => $transactionStatus,
+            ], 200);
+        }
 
         // 3b. Jika tidak ada Order di database, cek apakah ini pembayaran QR Static Midtrans (GoPay Static QRIS).
         // Pada QR Static Midtrans, tidak ada order yang dibuat sebelumnya via API — Midtrans langsung mengirim

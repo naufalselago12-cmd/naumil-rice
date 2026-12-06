@@ -127,6 +127,121 @@ class MayarPaymentService
     }
 
     /**
+     * Create Mayar Payment Link specifically for shipping cost shortfall (topup).
+     */
+    public function createShippingTopupLink(
+        Store $store,
+        Order $order,
+        int $amount,
+        string $courierLabel
+    ): array {
+        $environment = $store->mayar_environment ?? 'sandbox';
+        $apiKey = trim($store->active_mayar_api_key ?? ($environment === 'production' ? ($store->mayar_api_key_production ?: $store->mayar_api_key) : $store->mayar_api_key) ?? '');
+
+        if (empty($apiKey)) {
+            return [
+                'success' => false,
+                'message' => 'API Key Mayar.id belum dikonfigurasi pada cabang ini.',
+            ];
+        }
+
+        $client = $order->client;
+        $customerName = $client->name ?? 'Pelanggan Naumil Store';
+        $customerEmail = !empty($client->email) ? $client->email : ($client->whatsapp . '@naumilrice.com');
+        $customerMobile = preg_replace('/[^0-9]/', '', $client->whatsapp ?? '');
+        if (str_starts_with($customerMobile, '0')) {
+            $customerMobile = '62' . substr($customerMobile, 1);
+        }
+
+        $payload = [
+            'name' => $customerName,
+            'email' => $customerEmail,
+            'mobile' => $customerMobile ?: '628120000000',
+            'amount' => max(1, $amount),
+            'description' => "Kekurangan Ongkir #{$order->order_number} ({$courierLabel})",
+            'redirectUrl' => url('/trace/' . urlencode($order->order_number)),
+            'expiredAt' => now()->addHours(24)->toIso8601String(),
+        ];
+
+        try {
+            $response = Http::timeout(15)
+                ->withToken($apiKey)
+                ->withHeaders([
+                    'Accept' => 'application/json',
+                    'Content-Type' => 'application/json',
+                ])
+                ->post(self::getBaseUrl($environment) . '/payment/create', $payload);
+
+            if ($response->successful()) {
+                $json = $response->json();
+                $data = $json['data'] ?? [];
+                $paymentUrl = $data['link'] ?? $data['paymentUrl'] ?? $data['url'] ?? null;
+                $paymentId = $data['id'] ?? $data['transactionId'] ?? $data['transaction_id'] ?? null;
+
+                if ($paymentUrl) {
+                    return [
+                        'success' => true,
+                        'gateway_provider' => Store::GATEWAY_PROVIDER_MAYAR,
+                        'payment_id' => $paymentId,
+                        'payment_url' => $paymentUrl,
+                        'snap_token' => null,
+                        'environment' => $environment,
+                    ];
+                }
+            }
+
+            $rawMsg = $response->json('messages') ?? $response->json('message') ?? $response->body();
+            return [
+                'success' => false,
+                'message' => 'Gagal membuat link kekurangan ongkir Mayar: ' . $rawMsg,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'message' => 'Kendala koneksi ke server Mayar: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Check Mayar payment status by explicit invoice/payment ID.
+     */
+    public function checkPaymentStatusById(Store $store, string $paymentId): array
+    {
+        $environment = $store->mayar_environment ?? 'sandbox';
+        $apiKey = trim($store->active_mayar_api_key ?? ($environment === 'production' ? ($store->mayar_api_key_production ?: $store->mayar_api_key) : $store->mayar_api_key) ?? '');
+        if (empty($apiKey) || empty($paymentId)) {
+            return ['success' => false, 'is_paid' => false, 'message' => 'API Key atau Payment ID kosong.'];
+        }
+
+        try {
+            $response = Http::timeout(8)
+                ->withToken($apiKey)
+                ->get(self::getBaseUrl($environment) . "/invoice/{$paymentId}");
+
+            if ($response->successful()) {
+                $json = $response->json();
+                $data = $json['data'] ?? [];
+                $status = strtoupper((string) ($data['status'] ?? $data['paymentStatus'] ?? ''));
+                $isPaid = in_array($status, ['SUCCESS', 'PAID', 'SETTLED', 'COMPLETED', 'VERIFIED', 'LUNAS'], true)
+                    || !empty($data['paidAt'])
+                    || !empty($data['paid_at'])
+                    || ($data['isPaid'] ?? false) === true;
+
+                return [
+                    'success' => true,
+                    'is_paid' => $isPaid,
+                    'status' => $status ?: 'PENDING',
+                    'message' => $isPaid ? 'Lunas' : 'Belum lunas',
+                ];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return ['success' => false, 'is_paid' => false, 'message' => 'Pembayaran belum terkonfirmasi lunas.'];
+    }
+
+    /**
      * Test API connection with given credentials
      */
     public function testConnection(string $apiKey, string $environment = 'sandbox'): array

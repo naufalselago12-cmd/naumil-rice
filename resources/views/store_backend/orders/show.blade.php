@@ -228,10 +228,36 @@
                     @php
                         $shippingChange = $order->shipping_change_request;
                         $needsBuyerChange = !empty($shippingChange['required']);
+                        $topupInfo = is_array($shippingChange['topup'] ?? null) ? $shippingChange['topup'] : null;
+                        $needsTopupPayment = $topupInfo && !empty($topupInfo['required']) && ($topupInfo['status'] ?? 'unpaid') !== 'paid';
+                        $refundDiff = (float) ($shippingChange['refund_diff'] ?? 0);
                         $storefrontChangeUrl = url('/trace/' . $order->order_number . '?action=change-shipping');
                         $waPhone = $order->client?->whatsapp ? preg_replace('/^0/', '62', preg_replace('/[^0-9]/', '', $order->client->whatsapp)) : null;
                         $waChangeText = urlencode("Halo {$order->client?->name}, layanan pengiriman " . strtoupper($order->shipping_courier ?? '-') . " (" . ($order->shipping_service_name ?? '-') . ") untuk pesanan #{$order->order_number} sedang tidak tersedia di KiriminAja. Silakan pilih layanan pengiriman pengganti langsung di sini: {$storefrontChangeUrl}");
                     @endphp
+
+                    @if($needsTopupPayment)
+                        <div class="alert alert-danger small py-2 mb-2 border-danger">
+                            <div class="fw-bold mb-1">
+                                <i class="fa-solid fa-credit-card me-1"></i> Menunggu Pembayaran Kekurangan Ongkir
+                            </div>
+                            <div style="font-size: 0.78rem;">
+                                Pembeli telah mengganti layanan kurir, namun masih memiliki kekurangan ongkir sebesar
+                                <strong>Rp {{ number_format($topupInfo['amount'] ?? 0, 0, ',', '.') }}</strong>.
+                                Link pembayaran Payment Gateway sudah ditampilkan di Storefront.
+                            </div>
+                        </div>
+                    @elseif($topupInfo && ($topupInfo['status'] ?? '') === 'paid')
+                        <div class="alert alert-success small py-2 mb-2">
+                            <i class="fa-solid fa-circle-check me-1"></i> Kekurangan ongkir <strong>Rp {{ number_format($topupInfo['amount'] ?? 0, 0, ',', '.') }}</strong> sudah <strong>LUNAS</strong>. Siap buat pickup!
+                        </div>
+                    @endif
+
+                    @if($refundDiff > 0)
+                        <div class="alert alert-info small py-2 mb-2">
+                            <i class="fa-solid fa-money-bill-transfer me-1"></i> Layanan baru lebih murah <strong>Rp {{ number_format($refundDiff, 0, ',', '.') }}</strong>. Pastikan selisih ongkir dikembalikan ke pembeli.
+                        </div>
+                    @endif
 
                     @if($needsBuyerChange)
                         <div class="alert alert-warning small py-2 mb-2 border-warning">
@@ -262,7 +288,7 @@
                     <form method="POST" action="{{ route('store.backend.orders.bookShipping', ['store_slug' => $store->slug, 'order' => $order->id]) }}">
                         @csrf
                         <button type="submit" class="btn btn-primary w-100 fw-bold"
-                                {{ !in_array($order->payment_status, ['paid', 'verified'], true) ? 'disabled' : '' }}>
+                                {{ (!in_array($order->payment_status, ['paid', 'verified'], true) || $needsTopupPayment) ? 'disabled' : '' }}>
                             <i class="fa-solid fa-paper-plane me-1"></i> Buat Pickup KiriminAja
                         </button>
                     </form>

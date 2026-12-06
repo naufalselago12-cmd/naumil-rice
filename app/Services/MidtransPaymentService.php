@@ -405,6 +405,144 @@ class MidtransPaymentService
     }
 
     /**
+     * Create Midtrans Snap transaction specifically for shipping cost shortfall (topup)
+     * when a paid order switches to a more expensive KiriminAja courier service.
+     */
+    public function createShippingTopupTransaction(
+        Store $store,
+        Order $order,
+        int $amount,
+        string $topupOrderId,
+        string $courierLabel
+    ): array {
+        $environment = $store->active_midtrans_environment;
+        $serverKey = trim($store->active_midtrans_server_key ?? '');
+        $clientKey = trim($store->active_midtrans_client_key ?? '');
+
+        if (empty($serverKey) || empty($clientKey)) {
+            return [
+                'success' => false,
+                'message' => 'Kredensial Midtrans belum dikonfigurasi pada cabang ini.',
+            ];
+        }
+
+        $grossAmount = max(1, $amount);
+        $customerDetails = $this->buildCustomerDetails($store, $order);
+        $returnUrl = url('/trace/' . urlencode($order->order_number));
+
+        $payload = [
+            'transaction_details' => [
+                'order_id' => $topupOrderId,
+                'gross_amount' => $grossAmount,
+            ],
+            'customer_details' => $customerDetails,
+            'item_details' => [[
+                'id' => 'SHIP-TOPUP',
+                'price' => $grossAmount,
+                'quantity' => 1,
+                'name' => Str::limit("Selisih Ongkir {$courierLabel}", 50, ''),
+            ]],
+            'callbacks' => [
+                'finish' => $returnUrl,
+            ],
+            'expiry' => [
+                'start_time' => now()->format('Y-m-d H:i:s O'),
+                'duration' => 24,
+                'unit' => 'hours',
+            ],
+        ];
+
+        try {
+            $response = Http::timeout(15)
+                ->withBasicAuth($serverKey, '')
+                ->withHeaders([
+                    'Accept' => 'application/json',
+                    'Content-Type' => 'application/json',
+                ])
+                ->post(self::getSnapUrl($environment), $payload);
+
+            if ($response->successful()) {
+                $json = $response->json();
+                $snapToken = $json['token'] ?? null;
+                $redirectUrl = $json['redirect_url'] ?? null;
+
+                if ($snapToken || $redirectUrl) {
+                    return [
+                        'success' => true,
+                        'gateway_provider' => Store::GATEWAY_PROVIDER_MIDTRANS,
+                        'payment_id' => $topupOrderId,
+                        'snap_token' => $snapToken,
+                        'payment_url' => $redirectUrl,
+                        'environment' => $environment,
+                    ];
+                }
+            }
+
+            $rawMsg = $response->json('error_messages') ?? $response->json('message') ?? $response->body();
+            if (is_array($rawMsg)) {
+                $rawMsg = implode(', ', $rawMsg);
+            }
+
+            return [
+                'success' => false,
+                'message' => 'Gagal membuat transaksi kekurangan ongkir Midtrans: ' . $rawMsg,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'message' => 'Kendala koneksi ke server Midtrans: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Check any Midtrans transaction status by explicit Midtrans order_id (used for shipping topup).
+     */
+    public function checkOrderStatusByOrderId(Store $store, string $midtransOrderId): array
+    {
+        $environment = $store->active_midtrans_environment;
+        $serverKey = trim($store->active_midtrans_server_key ?? '');
+
+        if (empty($serverKey)) {
+            return ['success' => false, 'is_paid' => false, 'message' => 'Server Key Midtrans belum dikonfigurasi.'];
+        }
+
+        try {
+            $response = Http::timeout(10)
+                ->withBasicAuth($serverKey, '')
+                ->withHeaders(['Accept' => 'application/json'])
+                ->get(self::getApiUrl($environment) . '/' . urlencode($midtransOrderId) . '/status');
+
+            if ($response->successful()) {
+                $json = $response->json();
+                $txStatus = strtolower((string) ($json['transaction_status'] ?? ''));
+                $fraudStatus = strtolower((string) ($json['fraud_status'] ?? ''));
+                $isPaid = ($txStatus === 'settlement') || ($txStatus === 'capture' && $fraudStatus === 'accept');
+
+                return [
+                    'success' => true,
+                    'is_paid' => $isPaid,
+                    'transaction_status' => $txStatus,
+                    'message' => $json['status_message'] ?? $txStatus,
+                    'data' => $json,
+                ];
+            }
+
+            return [
+                'success' => false,
+                'is_paid' => false,
+                'message' => 'Transaksi belum ditemukan atau belum dibayar.',
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'is_paid' => false,
+                'message' => 'Gagal cek status Midtrans: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
      * Check transaction status with Midtrans Core API
      */
     public function checkPaymentStatus(Store $store, Order $order): array
