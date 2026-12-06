@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Events\OrderStatusUpdated;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
+use App\Services\KiriminAja\KiriminAjaException;
+use App\Services\KiriminAja\ShippingService;
 use App\Services\MayarPaymentService;
 use App\Services\MidtransPaymentService;
 use App\Services\OrderReceiptHelper;
@@ -203,6 +205,79 @@ class AdminOrderController extends BaseAdminController
     public function syncMayar(Request $request, Order $order)
     {
         return $this->syncGateway($request, $order, 'Mayar.id', fn ($store, $o) => (new MayarPaymentService())->checkPaymentStatus($store, $o));
+    }
+
+    /**
+     * Buat pickup / request pengiriman ke KiriminAja untuk order delivery.
+     */
+    public function bookShipping(Request $request, Order $order, ShippingService $shipping)
+    {
+        $this->own($request, $order, 'Pesanan');
+        $store = $this->currentStore($request);
+
+        try {
+            $result = $shipping->createShipment($order);
+            $fresh = $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']);
+            $msg = 'Pickup KiriminAja berhasil dibuat!'
+                . (!empty($result['awb'])
+                    ? ' No. Resi (AWB): ' . $result['awb']
+                    : ' Order ID: ' . ($result['order_id'] ?? $fresh->ka_order_id));
+
+            return $this->ok([
+                'shipping' => $result,
+                'data' => OrderReceiptHelper::attachReceiptMeta($fresh, $store),
+            ], $msg);
+        } catch (KiriminAjaException $e) {
+            return $this->fail('Gagal membuat pickup KiriminAja: ' . $e->getMessage(), 422);
+        }
+    }
+
+    /**
+     * Sinkronkan status tracking terbaru dari KiriminAja.
+     */
+    public function refreshShipping(Request $request, Order $order, ShippingService $shipping)
+    {
+        $this->own($request, $order, 'Pesanan');
+        $store = $this->currentStore($request);
+
+        try {
+            $tracking = $shipping->refreshTracking($order);
+            $fresh = $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']);
+            $msg = 'Status pengiriman diperbarui: ' . ($tracking['label'] ?? $tracking['status'])
+                . (!empty($tracking['awb']) ? ' (AWB: ' . $tracking['awb'] . ')' : '');
+
+            return $this->ok([
+                'tracking' => $tracking,
+                'data' => OrderReceiptHelper::attachReceiptMeta($fresh, $store),
+            ], $msg);
+        } catch (KiriminAjaException $e) {
+            return $this->fail('Gagal refresh tracking: ' . $e->getMessage(), 422);
+        }
+    }
+
+    /**
+     * Batalkan pickup / shipment di KiriminAja.
+     */
+    public function cancelShipping(Request $request, Order $order, ShippingService $shipping)
+    {
+        $this->own($request, $order, 'Pesanan');
+        $store = $this->currentStore($request);
+
+        $validated = $request->validate([
+            'reason' => 'required|string|min:5|max:200',
+        ]);
+
+        try {
+            $res = $shipping->cancelShipment($order, $validated['reason']);
+            $fresh = $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']);
+
+            return $this->ok([
+                'shipping' => $res,
+                'data' => OrderReceiptHelper::attachReceiptMeta($fresh, $store),
+            ], 'Pengiriman KiriminAja berhasil dibatalkan.');
+        } catch (KiriminAjaException $e) {
+            return $this->fail('Gagal membatalkan pengiriman: ' . $e->getMessage(), 422);
+        }
     }
 
     protected function syncGateway(Request $request, Order $order, string $label, callable $check)

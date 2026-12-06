@@ -134,6 +134,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/orders/{order}/verify-payment', [AdminOrderController::class, 'verifyPayment']);
             Route::post('/orders/{order}/sync-midtrans', [AdminOrderController::class, 'syncMidtrans']);
             Route::post('/orders/{order}/sync-mayar', [AdminOrderController::class, 'syncMayar']);
+            Route::post('/orders/{order}/book-shipping', [AdminOrderController::class, 'bookShipping']);
+            Route::post('/orders/{order}/refresh-shipping', [AdminOrderController::class, 'refreshShipping']);
+            Route::post('/orders/{order}/cancel-shipping', [AdminOrderController::class, 'cancelShipping']);
 
             // Katalog
             Route::get('/categories', [AdminCategoryController::class, 'index']);
@@ -190,6 +193,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/orders/recent', [CashierPosApiController::class, 'recentOrders']);
         Route::post('/orders/{order}/mark-paid', [CashierPosApiController::class, 'markPaid']);
         Route::post('/orders/{order}/sync-midtrans', [CashierPosApiController::class, 'syncMidtrans']);
+        Route::post('/orders/{order}/book-shipping', [CashierPosApiController::class, 'bookShipping']);
+        Route::post('/orders/{order}/refresh-shipping', [CashierPosApiController::class, 'refreshShipping']);
+        Route::post('/orders/{order}/cancel-shipping', [CashierPosApiController::class, 'cancelShipping']);
         Route::get('/kds', [CashierPosApiController::class, 'kdsQueue']);
         Route::patch('/kds/{order}/status', [CashierPosApiController::class, 'updateKdsStatus']);
     });

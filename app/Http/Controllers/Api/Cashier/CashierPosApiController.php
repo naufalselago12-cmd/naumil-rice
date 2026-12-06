@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Store;
 use App\Services\CashierPosService;
+use App\Services\KiriminAja\KiriminAjaException;
+use App\Services\KiriminAja\ShippingService;
 use Illuminate\Http\Request;
 
 /**
@@ -98,6 +100,100 @@ class CashierPosApiController extends Controller
                 : "Pesanan #{$updated->order_number} masuk tahap Packaging.",
             'order' => $this->pos->presentOrder($updated),
         ]);
+    }
+
+    /**
+     * Buat pickup / request pengiriman ke KiriminAja dari Mode Kasir.
+     */
+    public function bookShipping(Request $request, Order $order, ShippingService $shipping)
+    {
+        $store = $this->store($request);
+        if ((int) $order->store_id !== (int) $store->id) {
+            abort(403, 'Pesanan bukan milik cabang Anda.');
+        }
+
+        try {
+            $result = $shipping->createShipment($order);
+            $fresh = $order->fresh(['client', 'items.menu', 'cashier', 'campaign', 'store']);
+            $msg = 'Pickup KiriminAja berhasil dibuat!'
+                . (!empty($result['awb'])
+                    ? ' No. Resi (AWB): ' . $result['awb']
+                    : ' Order ID: ' . ($result['order_id'] ?? $fresh->ka_order_id));
+
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'shipping' => $result,
+                'order' => $this->pos->presentOrder($fresh),
+            ]);
+        } catch (KiriminAjaException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal membuat pickup KiriminAja: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Sinkronkan status tracking terbaru KiriminAja dari Mode Kasir.
+     */
+    public function refreshShipping(Request $request, Order $order, ShippingService $shipping)
+    {
+        $store = $this->store($request);
+        if ((int) $order->store_id !== (int) $store->id) {
+            abort(403, 'Pesanan bukan milik cabang Anda.');
+        }
+
+        try {
+            $tracking = $shipping->refreshTracking($order);
+            $fresh = $order->fresh(['client', 'items.menu', 'cashier', 'campaign', 'store']);
+            $msg = 'Status pengiriman diperbarui: ' . ($tracking['label'] ?? $tracking['status'])
+                . (!empty($tracking['awb']) ? ' (AWB: ' . $tracking['awb'] . ')' : '');
+
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'tracking' => $tracking,
+                'order' => $this->pos->presentOrder($fresh),
+            ]);
+        } catch (KiriminAjaException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal refresh tracking: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Batalkan pickup / shipment KiriminAja dari Mode Kasir.
+     */
+    public function cancelShipping(Request $request, Order $order, ShippingService $shipping)
+    {
+        $store = $this->store($request);
+        if ((int) $order->store_id !== (int) $store->id) {
+            abort(403, 'Pesanan bukan milik cabang Anda.');
+        }
+
+        $validated = $request->validate([
+            'reason' => 'required|string|min:5|max:200',
+        ]);
+
+        try {
+            $res = $shipping->cancelShipment($order, $validated['reason']);
+            $fresh = $order->fresh(['client', 'items.menu', 'cashier', 'campaign', 'store']);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Pengiriman KiriminAja berhasil dibatalkan.',
+                'shipping' => $res,
+                'order' => $this->pos->presentOrder($fresh),
+            ]);
+        } catch (KiriminAjaException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal membatalkan pengiriman: ' . $e->getMessage(),
+            ], 422);
+        }
     }
 }
 

@@ -420,6 +420,7 @@ class CashierPosService
                 Order::STATUS_CONFIRMED,
                 Order::STATUS_PROCESSING,
                 Order::STATUS_PACKAGING,
+                Order::STATUS_DELIVERY,
             ])
             ->orderBy('id', 'asc')
             ->get()
@@ -550,10 +551,14 @@ class CashierPosService
             'points_earned' => (int) ($order->points_earned ?? 0),
             'points_used' => (int) ($order->points_used ?? 0),
             'fulfillment_type' => $order->fulfillment_type ?? Order::FULFILLMENT_PICKUP,
+            'is_delivery' => $order->isDelivery(),
             'shipping_cost' => (float) ($order->shipping_cost ?? 0),
+            'shipping_type' => $order->shipping_type,
             'shipping_courier' => $order->shipping_courier,
             'shipping_service_name' => $order->shipping_service_name,
             'shipping_service_type' => $order->shipping_service_type,
+            'shipping_etd' => $order->shipping_etd,
+            'shipping_status' => $order->shipping_status,
             'ka_order_id' => $order->ka_order_id,
             'ka_awb' => $order->ka_awb,
             'shipping_address' => $order->shipping_address,
