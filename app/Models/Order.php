@@ -136,7 +136,7 @@ class Order extends Model
         'refund_otp_verified_at' => 'datetime',
     ];
 
-    protected $appends = ['payment_proof_url', 'is_cancelled', 'is_midtrans_payment', 'is_cashier_order'];
+    protected $appends = ['payment_proof_url', 'is_cancelled', 'is_midtrans_payment', 'is_cashier_order', 'shipping_change_request'];
 
     public function getIsCancelledAttribute(): bool
     {
@@ -169,6 +169,29 @@ class Order extends Model
     public function isDelivery(): bool
     {
         return $this->fulfillment_type === self::FULFILLMENT_DELIVERY;
+    }
+
+    public function getShippingChangeRequestAttribute(): ?array
+    {
+        if (!$this->isDelivery()) {
+            return null;
+        }
+        $payload = is_array($this->ka_payload) ? $this->ka_payload : [];
+        $sc = $payload['service_change'] ?? null;
+        if (!is_array($sc)) {
+            return null;
+        }
+        return [
+            'required' => (bool) ($sc['required'] ?? false),
+            'reason' => (string) ($sc['reason'] ?? ''),
+            'failed_service' => is_array($sc['failed_service'] ?? null) ? $sc['failed_service'] : null,
+            'excluded_services' => array_values(array_unique(array_map('strval', (array) ($sc['excluded_services'] ?? [])))),
+            'requested_at' => $sc['requested_at'] ?? null,
+            'changed_at' => $sc['changed_at'] ?? null,
+            'changed_by' => $sc['changed_by'] ?? null,
+            'previous_shipping_cost' => isset($sc['previous_shipping_cost']) ? (float) $sc['previous_shipping_cost'] : null,
+            'shipping_cost_diff' => isset($sc['shipping_cost_diff']) ? (float) $sc['shipping_cost_diff'] : null,
+        ];
     }
 
     public function getIsMidtransPaymentAttribute(): bool

@@ -559,6 +559,7 @@ class CashierPosService
             'shipping_service_type' => $order->shipping_service_type,
             'shipping_etd' => $order->shipping_etd,
             'shipping_status' => $order->shipping_status,
+            'shipping_change_request' => $order->shipping_change_request,
             'ka_order_id' => $order->ka_order_id,
             'ka_awb' => $order->ka_awb,
             'shipping_address' => $order->shipping_address,

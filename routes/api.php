@@ -38,6 +38,8 @@ Route::prefix('v1')->group(function () {
     Route::post('/orders/{orderNumber}/upload-proof', [OrderApiController::class, 'uploadPaymentProof']);
     Route::post('/orders/{orderNumber}/cancel-otp', [OrderApiController::class, 'sendCancelOtp']);
     Route::post('/orders/{orderNumber}/cancel', [OrderApiController::class, 'cancelOrder']);
+    Route::get('/orders/{orderKey}/shipping-change-options', [OrderApiController::class, 'shippingChangeOptions']);
+    Route::post('/orders/{orderKey}/change-shipping-service', [OrderApiController::class, 'changeShippingService']);
     Route::get('/orders/kds', [OrderApiController::class, 'kdsQueue']);
     Route::patch('/orders/{id}/status', [OrderApiController::class, 'updateStatus']);
 
@@ -137,6 +139,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/orders/{order}/book-shipping', [AdminOrderController::class, 'bookShipping']);
             Route::post('/orders/{order}/refresh-shipping', [AdminOrderController::class, 'refreshShipping']);
             Route::post('/orders/{order}/cancel-shipping', [AdminOrderController::class, 'cancelShipping']);
+            Route::post('/orders/{order}/request-shipping-change', [AdminOrderController::class, 'requestShippingChange']);
 
             // Katalog
             Route::get('/categories', [AdminCategoryController::class, 'index']);
@@ -196,6 +199,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders/{order}/book-shipping', [CashierPosApiController::class, 'bookShipping']);
         Route::post('/orders/{order}/refresh-shipping', [CashierPosApiController::class, 'refreshShipping']);
         Route::post('/orders/{order}/cancel-shipping', [CashierPosApiController::class, 'cancelShipping']);
+        Route::post('/orders/{order}/request-shipping-change', [CashierPosApiController::class, 'requestShippingChange']);
         Route::get('/kds', [CashierPosApiController::class, 'kdsQueue']);
         Route::patch('/kds/{order}/status', [CashierPosApiController::class, 'updateKdsStatus']);
     });

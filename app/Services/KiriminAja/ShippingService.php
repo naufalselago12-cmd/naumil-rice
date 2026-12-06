@@ -334,6 +334,9 @@ class ShippingService
                 ? $this->ka->createInstantOrder($this->buildInstantPayload($order, $store, $dest, $partnerOrderId))
                 : $this->ka->createExpressOrder($this->buildExpressPayload($order, $store, $dest, $partnerOrderId));
         } catch (KiriminAjaException $e) {
+            if (self::isServiceNotFoundError($e->getMessage())) {
+                $this->markServiceUnavailable($order, $e->getMessage(), true);
+            }
             if (stripos($e->getMessage(), 'Format Order ID tidak sesuai') !== false) {
                 $prefix = trim((string) config('kiriminaja.order_prefix', ''));
                 $hint = $prefix === ''
@@ -345,6 +348,15 @@ class ShippingService
         }
 
         $parsed = $this->parseOrderResponse($response, $partnerOrderId);
+
+        $existingPayload = is_array($order->ka_payload) ? $order->ka_payload : [];
+        $existingServiceChange = is_array($existingPayload['service_change'] ?? null)
+            ? $existingPayload['service_change']
+            : null;
+        if ($existingServiceChange !== null) {
+            $existingServiceChange['required'] = false;
+            $response['service_change'] = $existingServiceChange;
+        }
 
         $order->update([
             'ka_order_id' => $parsed['order_id'] ?: $partnerOrderId,
@@ -720,6 +732,255 @@ class ShippingService
         ]);
 
         return $res;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ganti layanan pengiriman (saat kurir/layanan tidak ditemukan di KiriminAja)
+    |--------------------------------------------------------------------------
+    */
+
+    public static function serviceKey(?string $type, ?string $courier, ?string $serviceType): string
+    {
+        $t = strtolower(trim((string) ($type ?: 'express')));
+        $c = strtolower(trim((string) $courier));
+        if ($t === 'instant') {
+            $c = self::normalizeInstantCourier($c);
+        }
+        $st = strtolower(trim((string) $serviceType));
+        return "{$t}:{$c}:{$st}";
+    }
+
+    public static function isServiceNotFoundError(string $message): bool
+    {
+        $lower = mb_strtolower($message);
+        foreach ([
+            'tidak ditemukan',
+            'not found',
+            'layanan tidak tersedia',
+            'service not available',
+            'courier not available',
+            'kurir tidak tersedia',
+            'shipping tidak tersedia',
+        ] as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Tandai layanan pengiriman saat ini tidak tersedia / tidak ditemukan,
+     * masukkan ke daftar excluded_services, dan kirim sinyal notifikasi ke Storefront.
+     */
+    public function markServiceUnavailable(Order $order, ?string $reason = null, bool $excludeCurrent = true): array
+    {
+        if (!$order->isDelivery()) {
+            throw new KiriminAjaException('Pesanan ini bukan pesanan kirim ke rumah.', 422);
+        }
+        if (!empty($order->ka_order_id) && $order->shipping_status !== self::STATUS_CANCELLED) {
+            throw new KiriminAjaException('Pickup KiriminAja sudah dibuat. Batalkan pickup terlebih dahulu sebelum mengganti layanan.', 422);
+        }
+
+        $payload = is_array($order->ka_payload) ? $order->ka_payload : [];
+        $existing = is_array($payload['service_change'] ?? null) ? $payload['service_change'] : [];
+        $excluded = array_values(array_unique(array_filter(array_map('strval', (array) ($existing['excluded_services'] ?? [])))));
+
+        $currentKey = self::serviceKey($order->shipping_type, $order->shipping_courier, $order->shipping_service_type);
+        if ($excludeCurrent && $currentKey !== '::') {
+            $excluded = array_values(array_unique(array_merge($excluded, [$currentKey])));
+        }
+
+        $courierLabel = strtoupper((string) ($order->shipping_courier ?: '-'));
+        $serviceLabel = (string) ($order->shipping_service_name ?: $order->shipping_service_type ?: '-');
+        $cleanReason = trim((string) $reason);
+        if ($cleanReason === '') {
+            $cleanReason = "Layanan pengiriman {$courierLabel} — {$serviceLabel} tidak ditemukan / tidak tersedia saat request pickup. Silakan pilih layanan pengiriman lain.";
+        }
+
+        $serviceChange = [
+            'required' => true,
+            'reason' => $cleanReason,
+            'failed_service' => [
+                'key' => $currentKey,
+                'type' => (string) ($order->shipping_type ?: 'express'),
+                'courier' => (string) ($order->shipping_courier ?: ''),
+                'service_type' => (string) ($order->shipping_service_type ?: ''),
+                'service_name' => $serviceLabel,
+            ],
+            'excluded_services' => $excluded,
+            'requested_at' => now()->toIso8601String(),
+            'changed_at' => null,
+            'changed_by' => null,
+        ];
+
+        $payload['service_change'] = $serviceChange;
+        $order->update([
+            'ka_payload' => $payload,
+            'shipping_status' => self::STATUS_PROBLEM,
+        ]);
+
+        OrderStatusLog::create([
+            'order_id' => $order->id,
+            'status' => $order->status,
+            'note' => "Layanan {$courierLabel} — {$serviceLabel} tidak tersedia. Notifikasi ganti layanan pengiriman dikirim ke Storefront.",
+        ]);
+
+        try {
+            broadcast(new \App\Events\OrderStatusUpdated(
+                $order->fresh(['store', 'client', 'items.menu', 'statusLogs', 'campaign'])
+            ));
+        } catch (\Throwable $e) {
+            // Reverb mungkin tidak berjalan
+        }
+
+        return $serviceChange;
+    }
+
+    /**
+     * Ambil daftar opsi kurir pengganti untuk order tertentu,
+     * otomatis menyaring layanan yang sebelumnya gagal / tidak ditemukan.
+     */
+    public function quoteReplacementOptions(Order $order): array
+    {
+        $order->loadMissing(['store', 'items']);
+        $store = $order->store;
+        $dest = (array) $order->shipping_address;
+
+        if (!$order->isDelivery() || empty($dest)) {
+            throw new KiriminAjaException('Pesanan ini tidak memiliki data pengiriman KiriminAja.', 422);
+        }
+        if (!empty($order->ka_order_id) && $order->shipping_status !== self::STATUS_CANCELLED) {
+            throw new KiriminAjaException('Pickup pengiriman sudah dibuat dan tidak dapat diganti.', 422);
+        }
+        if (!$store || !$store->hasDeliveryOriginConfigured()) {
+            throw new KiriminAjaException('Konfigurasi alamat asal toko belum lengkap.', 422);
+        }
+
+        $totalQty = max(1, (int) $order->items->sum('quantity'));
+        $itemValue = (int) round(max(1000, (float) $order->subtotal));
+        $quote = $this->quote($store, $dest, $totalQty, $itemValue);
+
+        $sc = $order->shipping_change_request ?? [];
+        $excluded = array_map('strtolower', (array) ($sc['excluded_services'] ?? []));
+        if (!empty($sc['failed_service']['key'])) {
+            $excluded[] = strtolower((string) $sc['failed_service']['key']);
+        }
+        $excluded = array_values(array_unique($excluded));
+
+        $oldCost = (float) ($order->shipping_cost ?? 0);
+        $filtered = [];
+        foreach (($quote['options'] ?? []) as $opt) {
+            $key = self::serviceKey(
+                (string) ($opt['type'] ?? 'express'),
+                (string) ($opt['courier'] ?? ''),
+                (string) ($opt['service_type'] ?? '')
+            );
+            if (in_array(strtolower($key), $excluded, true)) {
+                continue;
+            }
+            $cost = (float) ($opt['cost'] ?? 0);
+            $opt['service_key'] = $key;
+            $opt['cost_diff'] = $cost - $oldCost;
+            $filtered[] = $opt;
+        }
+
+        return [
+            'weight' => $quote['weight'] ?? 0,
+            'excluded_services' => $excluded,
+            'options' => $filtered,
+            'errors' => $quote['errors'] ?? [],
+        ];
+    }
+
+    /**
+     * Terapkan layanan pengiriman pengganti yang dipilih pembeli/admin pada order.
+     */
+    public function replaceOrderShippingService(
+        Order $order,
+        string $type,
+        string $courier,
+        string $serviceType,
+        string $actor = 'customer'
+    ): Order {
+        $order->loadMissing(['store', 'items', 'client']);
+        if (!$order->isDelivery()) {
+            throw new KiriminAjaException('Pesanan ini bukan pesanan pengiriman.', 422);
+        }
+        if (!empty($order->ka_order_id) && $order->shipping_status !== self::STATUS_CANCELLED) {
+            throw new KiriminAjaException('Pickup sudah dibuat. Batalkan pickup terlebih dahulu sebelum mengganti layanan.', 422);
+        }
+
+        $chosenKey = self::serviceKey($type, $courier, $serviceType);
+        $sc = $order->shipping_change_request ?? [];
+        $excluded = array_map('strtolower', (array) ($sc['excluded_services'] ?? []));
+        if (in_array(strtolower($chosenKey), $excluded, true)) {
+            throw new KiriminAjaException('Layanan pengiriman tersebut sudah ditandai tidak ditemukan/tidak tersedia. Silakan pilih layanan lain.', 422);
+        }
+
+        $quoteData = $this->quoteReplacementOptions($order);
+        $matched = $this->findOption($quoteData['options'], $type, $courier, $serviceType);
+        if (!$matched) {
+            throw new KiriminAjaException('Layanan pengiriman yang dipilih tidak tersedia untuk alamat tujuan ini.', 422);
+        }
+
+        $oldCourier = strtoupper((string) ($order->shipping_courier ?: '-'));
+        $oldService = (string) ($order->shipping_service_name ?: '-');
+        $oldCost = (float) ($order->shipping_cost ?? 0);
+        $newCost = (float) ($matched['cost'] ?? 0);
+        $newTotal = max(0, (float) $order->subtotal - (float) $order->discount_amount) + $newCost;
+
+        $payload = is_array($order->ka_payload) ? $order->ka_payload : [];
+        $existingSc = is_array($payload['service_change'] ?? null) ? $payload['service_change'] : [];
+        $payload['service_change'] = array_merge($existingSc, [
+            'required' => false,
+            'excluded_services' => $quoteData['excluded_services'],
+            'changed_at' => now()->toIso8601String(),
+            'changed_by' => $actor,
+            'previous_shipping_cost' => $oldCost,
+            'shipping_cost_diff' => $newCost - $oldCost,
+        ]);
+
+        $order->update([
+            'shipping_type' => $matched['type'],
+            'shipping_courier' => $matched['courier'],
+            'shipping_service_name' => $matched['service_name'] ?? $matched['service_type'],
+            'shipping_service_type' => $matched['service_type'],
+            'shipping_etd' => $matched['etd'] ?? null,
+            'shipping_cost' => $newCost,
+            'total_amount' => $newTotal,
+            'shipping_status' => self::STATUS_WAITING,
+            'ka_payload' => $payload,
+        ]);
+
+        $actorLabel = $actor === 'customer' ? 'Pembeli' : 'Admin/Kasir';
+        $newCourierLabel = strtoupper((string) $matched['courier']);
+        $newServiceLabel = (string) ($matched['service_name'] ?? $matched['service_type']);
+
+        OrderStatusLog::create([
+            'order_id' => $order->id,
+            'status' => $order->status,
+            'note' => sprintf(
+                '%s mengganti layanan KiriminAja dari %s — %s menjadi %s — %s (Ongkir Rp %s). Siap dibuat pickup ulang.',
+                $actorLabel,
+                $oldCourier,
+                $oldService,
+                $newCourierLabel,
+                $newServiceLabel,
+                number_format($newCost, 0, ',', '.')
+            ),
+        ]);
+
+        $fresh = $order->fresh(['store', 'client', 'items.menu', 'statusLogs', 'campaign']);
+
+        try {
+            broadcast(new \App\Events\OrderStatusUpdated($fresh));
+        } catch (\Throwable $e) {
+            // Reverb mungkin tidak berjalan
+        }
+
+        return $fresh;
     }
 
     /*

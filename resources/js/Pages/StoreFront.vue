@@ -1892,6 +1892,14 @@ const saveGuestOrderToCache = (orderData) => {
       saved_at: new Date().toISOString()
     }
     localStorage.setItem(GUEST_ORDER_KEY, JSON.stringify(cacheObj))
+    if (orderData.fulfillment_type === 'delivery' || orderData.order?.fulfillment_type === 'delivery') {
+      localStorage.setItem('naumil_active_delivery_order', JSON.stringify({
+        order_id: orderData.order_id || orderData.id || orderData.order?.id,
+        order_number: orderData.order_number || orderData.order?.order_number,
+        saved_at: new Date().toISOString()
+      }))
+      window.dispatchEvent(new CustomEvent('naumil-shipping-alert-refresh'))
+    }
   } catch (e) {
     console.warn('Failed to cache guest order', e)
   }

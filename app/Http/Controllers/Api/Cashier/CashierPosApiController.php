@@ -127,9 +127,17 @@ class CashierPosApiController extends Controller
                 'order' => $this->pos->presentOrder($fresh),
             ]);
         } catch (KiriminAjaException $e) {
+            $fresh = $order->fresh(['client', 'items.menu', 'cashier', 'campaign', 'store']);
+            $serviceNotFound = ShippingService::isServiceNotFoundError($e->getMessage());
+            $msg = 'Gagal membuat pickup KiriminAja: ' . $e->getMessage();
+            if ($serviceNotFound) {
+                $msg .= ' Notifikasi ganti layanan telah dikirim ke Storefront pembeli.';
+            }
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal membuat pickup KiriminAja: ' . $e->getMessage(),
+                'message' => $msg,
+                'service_not_found' => $serviceNotFound,
+                'order' => $this->pos->presentOrder($fresh),
             ], 422);
         }
     }
@@ -192,6 +200,34 @@ class CashierPosApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal membatalkan pengiriman: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Tandai layanan kurir tidak tersedia & kirim notifikasi ganti layanan ke Storefront dari Mode Kasir.
+     */
+    public function requestShippingChange(Request $request, Order $order, ShippingService $shipping)
+    {
+        $store = $this->store($request);
+        if ((int) $order->store_id !== (int) $store->id) {
+            abort(403, 'Pesanan bukan milik cabang Anda.');
+        }
+
+        try {
+            $reason = trim((string) $request->input('reason', ''));
+            $shipping->markServiceUnavailable($order, $reason !== '' ? $reason : null, true);
+            $fresh = $order->fresh(['client', 'items.menu', 'cashier', 'campaign', 'store']);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Notifikasi ganti layanan pengiriman telah dikirim ke Storefront pembeli.',
+                'order' => $this->pos->presentOrder($fresh),
+            ]);
+        } catch (KiriminAjaException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
             ], 422);
         }
     }

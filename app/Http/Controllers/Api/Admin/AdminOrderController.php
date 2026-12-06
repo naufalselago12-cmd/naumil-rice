@@ -228,7 +228,18 @@ class AdminOrderController extends BaseAdminController
                 'data' => OrderReceiptHelper::attachReceiptMeta($fresh, $store),
             ], $msg);
         } catch (KiriminAjaException $e) {
-            return $this->fail('Gagal membuat pickup KiriminAja: ' . $e->getMessage(), 422);
+            $fresh = $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']);
+            $serviceNotFound = ShippingService::isServiceNotFoundError($e->getMessage());
+            $msg = 'Gagal membuat pickup KiriminAja: ' . $e->getMessage();
+            if ($serviceNotFound) {
+                $msg .= ' Notifikasi ganti layanan telah dikirim ke Storefront pembeli.';
+            }
+            return response()->json([
+                'success' => false,
+                'message' => $msg,
+                'service_not_found' => $serviceNotFound,
+                'data' => OrderReceiptHelper::attachReceiptMeta($fresh, $store),
+            ], 422);
         }
     }
 
@@ -277,6 +288,27 @@ class AdminOrderController extends BaseAdminController
             ], 'Pengiriman KiriminAja berhasil dibatalkan.');
         } catch (KiriminAjaException $e) {
             return $this->fail('Gagal membatalkan pengiriman: ' . $e->getMessage(), 422);
+        }
+    }
+
+    /**
+     * Tandai layanan kurir saat ini tidak tersedia & kirim notifikasi ganti layanan ke Storefront.
+     */
+    public function requestShippingChange(Request $request, Order $order, ShippingService $shipping)
+    {
+        $this->own($request, $order, 'Pesanan');
+        $store = $this->currentStore($request);
+
+        try {
+            $reason = trim((string) $request->input('reason', ''));
+            $shipping->markServiceUnavailable($order, $reason !== '' ? $reason : null, true);
+            $fresh = $order->fresh(['client', 'items.menu', 'statusLogs', 'campaign', 'store']);
+
+            return $this->ok([
+                'data' => OrderReceiptHelper::attachReceiptMeta($fresh, $store),
+            ], 'Notifikasi ganti layanan pengiriman telah dikirim ke Storefront pembeli.');
+        } catch (KiriminAjaException $e) {
+            return $this->fail($e->getMessage(), 422);
         }
     }
 

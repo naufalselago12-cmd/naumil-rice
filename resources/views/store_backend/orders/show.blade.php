@@ -225,6 +225,35 @@
                 @endif
 
                 @if(empty($order->ka_order_id) || $order->shipping_status === 'cancelled')
+                    @php
+                        $shippingChange = $order->shipping_change_request;
+                        $needsBuyerChange = !empty($shippingChange['required']);
+                        $storefrontChangeUrl = url('/trace/' . $order->order_number . '?action=change-shipping');
+                        $waPhone = $order->client?->whatsapp ? preg_replace('/^0/', '62', preg_replace('/[^0-9]/', '', $order->client->whatsapp)) : null;
+                        $waChangeText = urlencode("Halo {$order->client?->name}, layanan pengiriman " . strtoupper($order->shipping_courier ?? '-') . " (" . ($order->shipping_service_name ?? '-') . ") untuk pesanan #{$order->order_number} sedang tidak tersedia di KiriminAja. Silakan pilih layanan pengiriman pengganti langsung di sini: {$storefrontChangeUrl}");
+                    @endphp
+
+                    @if($needsBuyerChange)
+                        <div class="alert alert-warning small py-2 mb-2 border-warning">
+                            <div class="fw-bold text-dark mb-1">
+                                <i class="fa-solid fa-bell text-danger me-1"></i> Menunggu Pembeli Ganti Layanan
+                            </div>
+                            <div class="text-muted mb-2" style="font-size: 0.78rem;">
+                                Notifikasi ganti kurir sudah aktif di Storefront (Order ID #{{ $order->id }}). Layanan sebelumnya tidak akan dimunculkan lagi.
+                            </div>
+                            <div class="d-flex flex-wrap gap-1">
+                                <a href="{{ $storefrontChangeUrl }}" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-2" style="font-size: 0.75rem;">
+                                    <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Lihat Storefront
+                                </a>
+                                @if($waPhone)
+                                <a href="https://wa.me/{{ $waPhone }}?text={{ $waChangeText }}" target="_blank" class="btn btn-success btn-sm py-0 px-2" style="font-size: 0.75rem;">
+                                    <i class="fa-brands fa-whatsapp me-1"></i> Kirim Link ke WA
+                                </a>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
                     @if(!in_array($order->payment_status, ['paid', 'verified'], true))
                         <div class="alert alert-warning small py-2 mb-2">
                             <i class="fa-solid fa-circle-info me-1"></i> Pastikan pembayaran sudah <strong>PAID / Verified</strong> sebelum melakukan Request Pickup ke KiriminAja.
@@ -237,6 +266,17 @@
                             <i class="fa-solid fa-paper-plane me-1"></i> Buat Pickup KiriminAja
                         </button>
                     </form>
+
+                    @if(!$needsBuyerChange)
+                    <form method="POST" action="{{ route('store.backend.orders.requestShippingChange', ['store_slug' => $store->slug, 'order' => $order->id]) }}"
+                          class="mt-2"
+                          onsubmit="return confirm('Tandai layanan kurir ini tidak tersedia dan kirim notifikasi ganti layanan ke Storefront pembeli?');">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-warning text-dark w-100 btn-sm fw-bold">
+                            <i class="fa-solid fa-arrows-rotate me-1"></i> Minta Pembeli Ganti Layanan Kurir
+                        </button>
+                    </form>
+                    @endif
                 @else
                     <div class="d-grid gap-2 mt-2">
                         <form method="POST" action="{{ route('store.backend.orders.refreshShipping', ['store_slug' => $store->slug, 'order' => $order->id]) }}">

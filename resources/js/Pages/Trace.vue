@@ -87,6 +87,127 @@
           </div>
         </div>
 
+        <!-- SHIPPING SERVICE UNAVAILABLE / REPLACEMENT NOTIFICATION CARD -->
+        <div
+          v-if="!orderData.is_rejected && shippingChangeRequired"
+          id="shipping-change-card"
+          class="card p-4 mb-4 border-2 border-danger shadow-sm"
+          style="background: linear-gradient(180deg, #fff7ed 0%, #ffffff 100%);"
+        >
+          <div class="d-flex align-items-start gap-3 mb-3">
+            <div class="rounded-circle bg-danger text-white d-flex align-items-center justify-content-center flex-shrink-0" style="width: 48px; height: 48px;">
+              <i class="fa-solid fa-truck-fast fs-5"></i>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                <span class="badge bg-danger text-white font-mono">TINDAKAN DIPERLUKAN</span>
+                <span class="badge bg-dark font-mono">Order ID #{{ orderData.order?.id }}</span>
+              </div>
+              <h4 class="fw-bold text-danger mb-1 fs-5">
+                Layanan Pengiriman Tidak Ditemukan — Pilih Layanan Pengganti
+              </h4>
+              <p class="small text-dark mb-0" style="line-height: 1.5;">
+                {{ shippingChangeInfo?.reason || 'Layanan pengiriman yang sebelumnya dipilih tidak tersedia di KiriminAja. Silakan pilih layanan pengiriman lain di bawah ini.' }}
+              </p>
+              <small v-if="shippingChangeInfo?.failed_service" class="text-muted d-block mt-1">
+                Layanan sebelumnya (tidak tersedia):
+                <strong class="text-danger text-decoration-line-through">
+                  {{ String(shippingChangeInfo.failed_service.courier || '').toUpperCase() }} — {{ shippingChangeInfo.failed_service.service_name || shippingChangeInfo.failed_service.service_type }}
+                </strong>
+              </small>
+            </div>
+          </div>
+
+          <div v-if="shippingChangeError" class="alert alert-danger py-2 px-3 small mb-3">
+            <i class="fa-solid fa-circle-exclamation me-1"></i> {{ shippingChangeError }}
+          </div>
+
+          <div v-if="loadingReplacementOptions" class="text-center py-4 bg-white rounded border">
+            <i class="fa-solid fa-spinner fa-spin text-primary fs-4"></i>
+            <p class="small text-muted mb-0 mt-2">Memuat daftar layanan kurir pengganti yang tersedia...</p>
+          </div>
+
+          <div v-else-if="replacementOptions.length === 0" class="p-3 bg-white rounded border text-center">
+            <p class="small text-muted mb-2">Belum ada opsi kurir pengganti yang muncul saat ini.</p>
+            <button type="button" class="btn btn-sm btn-outline-primary fw-bold" @click="loadReplacementOptions">
+              <i class="fa-solid fa-rotate me-1"></i> Muat Ulang Pilihan Kurir
+            </button>
+          </div>
+
+          <div v-else>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small fw-bold text-dark">Pilih layanan pengiriman pengganti:</span>
+              <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @click="loadReplacementOptions">
+                <i class="fa-solid fa-rotate me-1"></i> Refresh Tarif
+              </button>
+            </div>
+            <div class="d-flex flex-column gap-2 mb-3">
+              <label
+                v-for="opt in replacementOptions"
+                :key="opt.service_key || (opt.type + ':' + opt.courier + ':' + opt.service_type)"
+                class="p-3 rounded-3 border bg-white d-flex align-items-center justify-content-between gap-2"
+                :class="selectedReplacementKey === opt.service_key ? 'border-primary border-2 shadow-sm' : 'border-secondary-subtle'"
+                style="cursor: pointer;"
+              >
+                <div class="d-flex align-items-center gap-3">
+                  <input
+                    type="radio"
+                    name="replacement_shipping"
+                    class="form-check-input mt-0"
+                    :value="opt.service_key"
+                    v-model="selectedReplacementKey"
+                    :disabled="submittingShippingChange"
+                  />
+                  <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                      <strong class="text-dark">
+                        {{ String(opt.courier || '').toUpperCase() }} — {{ opt.service_name || opt.service_type }}
+                      </strong>
+                      <span
+                        class="badge font-mono"
+                        :class="opt.type === 'instant' ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-primary-subtle text-primary border border-primary-subtle'"
+                      >
+                        {{ String(opt.type || 'express').toUpperCase() }}
+                      </span>
+                    </div>
+                    <small class="text-muted d-block">
+                      Estimasi: {{ opt.etd || '-' }}
+                      <template v-if="Number(opt.cost_diff) !== 0">
+                        &bull;
+                        <span :class="Number(opt.cost_diff) > 0 ? 'text-danger fw-semibold' : 'text-success fw-semibold'">
+                          Selisih ongkir: {{ Number(opt.cost_diff) > 0 ? '+' : '-' }}Rp {{ formatNumber(Math.abs(Number(opt.cost_diff))) }}
+                        </span>
+                      </template>
+                    </small>
+                  </div>
+                </div>
+                <div class="text-end font-mono fw-bold text-primary text-nowrap">
+                  Rp {{ formatNumber(opt.cost) }}
+                </div>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-danger w-100 py-2 fw-bold shadow-sm"
+              :disabled="!selectedReplacementKey || submittingShippingChange"
+              @click="submitShippingChange"
+            >
+              <span v-if="submittingShippingChange">
+                <i class="fa-solid fa-spinner fa-spin me-1"></i> Menyimpan Layanan Baru...
+              </span>
+              <span v-else>
+                <i class="fa-solid fa-check-circle me-1"></i> Konfirmasi Ganti Layanan Pengiriman
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="shippingChangeSuccess" class="alert alert-success d-flex align-items-center gap-2 mb-4 shadow-sm">
+          <i class="fa-solid fa-circle-check fs-5"></i>
+          <div class="small fw-semibold">{{ shippingChangeSuccess }}</div>
+        </div>
+
         <!-- QUEUE POSITION & LIVE COOKING STATUS CARD -->
         <div v-if="orderData.queue_info && !orderData.is_rejected" class="card p-4 mb-4 border-2 shadow-sm" 
              :class="orderData.queue_info.is_preorder ? (orderData.order?.status === 'Order Ready' ? 'border-success bg-success-subtle' : 'border-danger bg-danger-subtle') : (orderData.queue_info.is_in_queue ? 'border-primary bg-primary-subtle' : 'border-success bg-success-subtle')">
@@ -1027,7 +1148,15 @@ const loadTrace = async (orderNum) => {
     const res = await axios.get(`/api/v1/orders/trace/${orderNum.trim()}`)
     if (res.data.success) {
       orderData.value = res.data.data
-      initTraceWebSocket(orderNum.trim())
+      const ord = res.data.data?.order
+      if (ord?.order_number) {
+        orderSearchInput.value = ord.order_number
+      }
+      syncDeliveryOrderLocalCache(ord)
+      initTraceWebSocket(ord?.order_number || orderNum.trim())
+      if (ord?.shipping_change_request?.required) {
+        loadReplacementOptions()
+      }
     }
   } catch (err) {
     notFound.value = true
@@ -1043,10 +1172,108 @@ const silentRefresh = async () => {
   try {
     const res = await axios.get(`/api/v1/orders/trace/${orderSearchInput.value.trim()}`)
     if (res.data.success) {
+      const wasRequired = Boolean(orderData.value?.order?.shipping_change_request?.required)
       orderData.value = res.data.data
+      const ord = res.data.data?.order
+      syncDeliveryOrderLocalCache(ord)
+      const isNowRequired = Boolean(ord?.shipping_change_request?.required)
+      if (isNowRequired && !wasRequired) {
+        loadReplacementOptions()
+      }
     }
   } catch (err) {
     // Keep current state on error
+  }
+}
+
+// ==========================================
+// SHIPPING SERVICE CHANGE (KIRIMINAJA)
+// ==========================================
+const replacementOptions = ref([])
+const loadingReplacementOptions = ref(false)
+const submittingShippingChange = ref(false)
+const selectedReplacementKey = ref('')
+const shippingChangeError = ref('')
+const shippingChangeSuccess = ref('')
+
+const shippingChangeInfo = computed(() => {
+  return orderData.value?.order?.shipping_change_request || orderData.value?.shipping_change_request || null
+})
+
+const shippingChangeRequired = computed(() => {
+  return Boolean(
+    orderData.value?.order?.fulfillment_type === 'delivery' &&
+    shippingChangeInfo.value?.required
+  )
+})
+
+const syncDeliveryOrderLocalCache = (ord) => {
+  try {
+    if (!ord || ord.fulfillment_type !== 'delivery') return
+    if (ord.status === 'Order Ready' || ord.status === 'Order Reject') {
+      localStorage.removeItem('naumil_active_delivery_order')
+    } else {
+      localStorage.setItem('naumil_active_delivery_order', JSON.stringify({
+        order_id: ord.id,
+        order_number: ord.order_number,
+        saved_at: new Date().toISOString()
+      }))
+    }
+    window.dispatchEvent(new CustomEvent('naumil-shipping-alert-refresh'))
+  } catch (e) {}
+}
+
+const loadReplacementOptions = async () => {
+  const ord = orderData.value?.order
+  if (!ord?.id) return
+  try {
+    loadingReplacementOptions.value = true
+    shippingChangeError.value = ''
+    const res = await axios.get(`/api/v1/orders/${ord.id}/shipping-change-options`)
+    if (res.data?.success) {
+      replacementOptions.value = res.data.data?.options || []
+      if (replacementOptions.value.length > 0 && !selectedReplacementKey.value) {
+        selectedReplacementKey.value = replacementOptions.value[0].service_key
+      }
+    } else {
+      shippingChangeError.value = res.data?.message || 'Gagal memuat pilihan layanan pengiriman.'
+    }
+  } catch (err) {
+    shippingChangeError.value = err.response?.data?.message || 'Gagal memuat pilihan layanan pengiriman.'
+  } finally {
+    loadingReplacementOptions.value = false
+  }
+}
+
+const submitShippingChange = async () => {
+  const ord = orderData.value?.order
+  const chosen = replacementOptions.value.find(o => o.service_key === selectedReplacementKey.value)
+  if (!ord?.id || !chosen) return
+
+  try {
+    submittingShippingChange.value = true
+    shippingChangeError.value = ''
+    shippingChangeSuccess.value = ''
+
+    const res = await axios.post(`/api/v1/orders/${ord.id}/change-shipping-service`, {
+      shipping_type: chosen.type,
+      shipping_courier: chosen.courier,
+      shipping_service_type: chosen.service_type,
+    })
+
+    if (res.data?.success) {
+      shippingChangeSuccess.value = res.data.message || 'Layanan pengiriman berhasil diganti!'
+      selectedReplacementKey.value = ''
+      replacementOptions.value = []
+      await silentRefresh()
+      window.dispatchEvent(new CustomEvent('naumil-shipping-alert-refresh'))
+    } else {
+      shippingChangeError.value = res.data?.message || 'Gagal mengganti layanan pengiriman.'
+    }
+  } catch (err) {
+    shippingChangeError.value = err.response?.data?.message || 'Terjadi kesalahan saat mengganti layanan pengiriman.'
+  } finally {
+    submittingShippingChange.value = false
   }
 }
 

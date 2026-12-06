@@ -78,6 +78,29 @@
       </div>
     </header>
 
+    <!-- Global Storefront Alert: Ganti Layanan Pengiriman (by Order ID) -->
+    <div v-if="shippingChangeAlert" class="shipping-change-global-banner">
+      <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge bg-danger text-white font-mono px-2 py-1">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i> Ganti Kurir Diperlukan
+          </span>
+          <span class="small text-dark">
+            <strong>Order #{{ shippingChangeAlert.order_number }}</strong> —
+            Layanan <strong>{{ shippingChangeAlert.failedLabel }}</strong> tidak ditemukan. Silakan pilih layanan pengiriman pengganti.
+          </span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <Link
+            :href="'/trace/' + shippingChangeAlert.order_number + '?action=change-shipping'"
+            class="btn btn-danger btn-sm fw-bold px-3 shadow-sm text-decoration-none"
+          >
+            <i class="fa-solid fa-truck-fast me-1"></i> Ganti Layanan Kurir
+          </Link>
+        </div>
+      </div>
+    </div>
+
     <!-- Main View Content -->
     <main class="main-content">
       <slot />
@@ -127,7 +150,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { Link, usePage, router } from '@inertiajs/vue3'
 import axios from 'axios'
 
@@ -228,9 +251,54 @@ const handleNavCartClick = () => {
   }
 }
 
+const shippingChangeAlert = ref(null)
+let shippingAlertTimer = null
+
+const checkActiveDeliveryOrderAlert = async () => {
+  try {
+    const raw = localStorage.getItem('naumil_active_delivery_order')
+    if (!raw) {
+      shippingChangeAlert.value = null
+      return
+    }
+    const cached = JSON.parse(raw)
+    const key = cached?.order_id || cached?.order_number
+    if (!key) {
+      shippingChangeAlert.value = null
+      return
+    }
+
+    const res = await axios.get(`/api/v1/orders/trace/${key}`)
+    const order = res.data?.data?.order
+    if (!order) return
+
+    if (order.status === 'Order Ready' || order.status === 'Order Reject') {
+      localStorage.removeItem('naumil_active_delivery_order')
+      shippingChangeAlert.value = null
+      return
+    }
+
+    const sc = order.shipping_change_request
+    if (sc && sc.required) {
+      const failed = sc.failed_service || {}
+      const failedLabel = `${String(failed.courier || order.shipping_courier || '').toUpperCase()} — ${failed.service_name || order.shipping_service_name || '-'}`
+      shippingChangeAlert.value = {
+        order_id: order.id,
+        order_number: order.order_number,
+        reason: sc.reason,
+        failedLabel,
+      }
+    } else {
+      shippingChangeAlert.value = null
+    }
+  } catch (e) {}
+}
+
 onMounted(() => {
   syncCustomerSession()
   syncGlobalCart()
+  checkActiveDeliveryOrderAlert()
+  shippingAlertTimer = setInterval(checkActiveDeliveryOrderAlert, 15000)
 
   // Listen to cart update events dispatched from StoreFront or Campaign
   window.addEventListener('naumil-cart-updated', (e) => {
@@ -241,6 +309,16 @@ onMounted(() => {
       syncGlobalCart()
     }
   })
+
+  window.addEventListener('naumil-shipping-alert-refresh', checkActiveDeliveryOrderAlert)
+})
+
+onUnmounted(() => {
+  if (shippingAlertTimer) {
+    clearInterval(shippingAlertTimer)
+    shippingAlertTimer = null
+  }
+  window.removeEventListener('naumil-shipping-alert-refresh', checkActiveDeliveryOrderAlert)
 })
 </script>
 
@@ -249,6 +327,14 @@ onMounted(() => {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+.shipping-change-global-banner {
+  background: linear-gradient(90deg, #fff7ed 0%, #fef2f2 100%);
+  border-bottom: 2px solid #f97316;
+  position: sticky;
+  top: 0;
+  z-index: 45;
 }
 
 .nav-container {

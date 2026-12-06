@@ -671,9 +671,13 @@ class OrderApiController extends Controller
      */
     public function trace(string $orderNumber)
     {
-        $order = Order::with(['store', 'client', 'items.menu', 'statusLogs', 'campaign', 'cancellationReason'])
-            ->where('order_number', $orderNumber)
-            ->first();
+        $query = Order::with(['store', 'client', 'items.menu', 'statusLogs', 'campaign', 'cancellationReason']);
+        if (ctype_digit($orderNumber)) {
+            $query->where('id', (int) $orderNumber)->orWhere('order_number', $orderNumber);
+        } else {
+            $query->where('order_number', $orderNumber);
+        }
+        $order = $query->first();
 
         if (!$order) {
             return response()->json([
@@ -869,9 +873,105 @@ class OrderApiController extends Controller
                 'refund_bank_name' => $order->refund_bank_name,
                 'refund_bank_account_number' => $order->refund_bank_account_number,
                 'refund_bank_account_name' => $order->refund_bank_account_name,
+                'shipping_change_request' => $order->shipping_change_request,
                 'queue_info' => $queueInfo,
             ]
         ]);
+    }
+
+    /**
+     * Ambil daftar opsi layanan pengiriman pengganti untuk pesanan (berdasarkan order_id atau order_number).
+     * Opsi yang sebelumnya tidak ditemukan / gagal otomatis disaring keluar.
+     */
+    public function shippingChangeOptions(string $orderKey, \App\Services\KiriminAja\ShippingService $shipping)
+    {
+        $order = $this->findOrderByKey($orderKey);
+        if (!$order) {
+            return response()->json(['success' => false, 'message' => 'Pesanan tidak ditemukan.'], 404);
+        }
+
+        try {
+            $quote = $shipping->quoteReplacementOptions($order);
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'order_id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'current_service' => [
+                        'type' => $order->shipping_type,
+                        'courier' => $order->shipping_courier,
+                        'service_name' => $order->shipping_service_name,
+                        'service_type' => $order->shipping_service_type,
+                        'shipping_cost' => (float) $order->shipping_cost,
+                    ],
+                    'shipping_change_request' => $order->shipping_change_request,
+                    'excluded_services' => $quote['excluded_services'],
+                    'weight_grams' => $quote['weight'],
+                    'options' => $quote['options'],
+                    'errors' => $quote['errors'],
+                ],
+            ]);
+        } catch (\App\Services\KiriminAja\KiriminAjaException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], ($e->getCode() >= 400 && $e->getCode() < 600) ? $e->getCode() : 422);
+        }
+    }
+
+    /**
+     * Pembeli mengganti layanan pengiriman KiriminAja secara langsung dari Storefront (berdasarkan order_id atau order_number).
+     */
+    public function changeShippingService(Request $request, string $orderKey, \App\Services\KiriminAja\ShippingService $shipping)
+    {
+        $order = $this->findOrderByKey($orderKey);
+        if (!$order) {
+            return response()->json(['success' => false, 'message' => 'Pesanan tidak ditemukan.'], 404);
+        }
+
+        $validated = $request->validate([
+            'shipping_type' => 'required|in:express,instant',
+            'shipping_courier' => 'required|string|max:60',
+            'shipping_service_type' => 'required|string|max:80',
+        ]);
+
+        try {
+            $updated = $shipping->replaceOrderShippingService(
+                $order,
+                $validated['shipping_type'],
+                $validated['shipping_courier'],
+                $validated['shipping_service_type'],
+                'customer'
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Layanan pengiriman berhasil diganti ke '
+                    . strtoupper((string) $updated->shipping_courier)
+                    . ' — ' . ($updated->shipping_service_name ?: $updated->shipping_service_type)
+                    . '. Admin toko dapat segera memproses pickup ulang.',
+                'data' => [
+                    'order' => $updated,
+                    'shipping_change_request' => $updated->shipping_change_request,
+                ],
+            ]);
+        } catch (\App\Services\KiriminAja\KiriminAjaException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], ($e->getCode() >= 400 && $e->getCode() < 600) ? $e->getCode() : 422);
+        }
+    }
+
+    protected function findOrderByKey(string $orderKey): ?Order
+    {
+        $query = Order::with(['store', 'client', 'items.menu', 'statusLogs', 'campaign']);
+        if (ctype_digit($orderKey)) {
+            $query->where('id', (int) $orderKey)->orWhere('order_number', $orderKey);
+        } else {
+            $query->where('order_number', $orderKey);
+        }
+        return $query->first();
     }
 
     /**

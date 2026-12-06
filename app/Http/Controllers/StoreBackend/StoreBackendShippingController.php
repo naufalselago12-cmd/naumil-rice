@@ -179,10 +179,21 @@ class StoreBackendShippingController extends Controller
             }
             return back()->with('success', $msg);
         } catch (KiriminAjaException $e) {
-            if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            $order->refresh();
+            $serviceNotFound = ShippingService::isServiceNotFoundError($e->getMessage());
+            $msg = 'Gagal membuat pickup KiriminAja: ' . $e->getMessage();
+            if ($serviceNotFound) {
+                $msg .= ' Notifikasi ganti layanan pengiriman telah dikirim ke Storefront pembeli (layanan ini disembunyikan dari pilihan pengganti).';
             }
-            return back()->with('error', 'Gagal membuat pickup KiriminAja: ' . $e->getMessage());
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                    'service_not_found' => $serviceNotFound,
+                    'shipping_change_request' => $order->shipping_change_request,
+                ], 422);
+            }
+            return back()->with('error', $msg);
         }
     }
 
@@ -240,6 +251,34 @@ class StoreBackendShippingController extends Controller
                 return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
             }
             return back()->with('error', 'Gagal membatalkan pengiriman: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tandai layanan pengiriman saat ini tidak tersedia & kirim notifikasi ganti layanan ke Storefront pembeli.
+     */
+    public function requestShippingChange(Request $request, string $store_slug, Order $order, ShippingService $shipping)
+    {
+        $store = $this->getStore($request);
+        if ((int) $order->store_id !== (int) $store->id) {
+            abort(403, 'Pesanan bukan milik cabang toko ini.');
+        }
+
+        $reason = trim((string) $request->input('reason', ''));
+
+        try {
+            $sc = $shipping->markServiceUnavailable($order, $reason !== '' ? $reason : null, true);
+            $msg = 'Notifikasi ganti layanan pengiriman telah dikirim ke Storefront pembeli (Order #' . $order->order_number . ').';
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'message' => $msg, 'data' => $sc]);
+            }
+            return back()->with('success', $msg);
+        } catch (KiriminAjaException $e) {
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+            return back()->with('error', $e->getMessage());
         }
     }
 }
