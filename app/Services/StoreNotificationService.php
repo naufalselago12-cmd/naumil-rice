@@ -213,6 +213,240 @@ class StoreNotificationService
         ]);
     }
 
+    /**
+     * Notifikasi seluruh perubahan status pengiriman KiriminAja:
+     * - shipping_order_created  (Pesanan KiriminAja dibuat)
+     * - shipping_waiting        (Menunggu Pickup Kurir)
+     * - shipping_booked         (Pickup Dibuat / Booked)
+     * - shipping_intransit      (Dalam Perjalanan / In Transit / Shipped)
+     * - shipping_delivered      (Pesanan Tiba / Delivered)
+     * - shipping_cancelled      (Pengiriman Dibatalkan)
+     * - shipping_returned       (Pengiriman Dikembalikan / Returned)
+     * - shipping_problem        (Kendala Pengiriman / Ganti Layanan)
+     * - shipping_service_changed(Layanan Kurir Diganti)
+     * - shipping_topup_paid     (Kekurangan Ongkir Lunas)
+     *
+     * Mengirim push ke:
+     * 1. Admin Toko & Kasir (Android naumil_rice_apps + Web Store Backend via OneSignal)
+     * 2. Pembeli (Web Storefront via OneSignal Web Push + CustomerNotification realtime toast)
+     */
+    public function notifyKiriminAjaStatus(Order $order, string $event, array $extraData = []): ?StoreNotification
+    {
+        try {
+            if (!$order->isDelivery()) {
+                return null;
+            }
+
+            $order->loadMissing(['client', 'items', 'cashier', 'store']);
+
+            $statusMeta = self::kiriminAjaEventMeta($event);
+            $shippingStatus = $extraData['shipping_status']
+                ?? $order->shipping_status
+                ?? $statusMeta['status'];
+
+            $courierLabel = strtoupper((string) ($order->shipping_courier ?: 'Kurir'));
+            $serviceLabel = (string) ($order->shipping_service_name ?: $order->shipping_service_type ?: '');
+            $courierFull = trim($courierLabel . ($serviceLabel !== '' ? " - {$serviceLabel}" : ''));
+            $awb = (string) ($extraData['ka_awb'] ?? $order->ka_awb ?? '');
+            $kaOrderId = (string) ($extraData['ka_order_id'] ?? $order->ka_order_id ?? '');
+            $note = trim((string) ($extraData['shipping_note'] ?? $extraData['reason'] ?? ''));
+
+            $data = array_merge($this->snapshot($order), [
+                'shipping_status' => $shippingStatus,
+                'shipping_status_label' => $statusMeta['label'],
+                'shipping_event' => $event,
+                'shipping_courier' => $order->shipping_courier,
+                'shipping_service_name' => $order->shipping_service_name,
+                'shipping_type' => $order->shipping_type,
+                'ka_order_id' => $kaOrderId,
+                'ka_awb' => $awb,
+                'shipping_note' => $note,
+                'include_items_tts' => false,
+                'tts_message' => $this->buildKiriminAjaTtsMessage($order, $event, $statusMeta, $courierLabel),
+            ], $extraData);
+
+            [$storeTitle, $storeBody] = $this->composeKiriminAjaMessage($order, $event, $statusMeta, $courierFull, $awb, $note, false);
+            [$custTitle, $custBody] = $this->composeKiriminAjaMessage($order, $event, $statusMeta, $courierFull, $awb, $note, true);
+
+            // External ref unik per transisi agar tidak duplikat namun tetap bisa re-book setelah batal
+            $refSeed = json_encode([
+                $event,
+                $shippingStatus,
+                $kaOrderId,
+                $awb,
+                $order->shipping_courier,
+                $order->shipping_service_type,
+                $note !== '' ? mb_substr($note, 0, 60) : '',
+            ]);
+            $storeExternalRef = sprintf('ka:%d:%s:%s', $order->id, $event, substr(md5((string) $refSeed), 0, 12));
+            $custExternalRef = sprintf('cust_ka:%d:%s:%s', $order->id, $event, substr(md5((string) $refSeed), 0, 12));
+
+            // 1. Kirim ke Web Storefront Pelanggan (CustomerNotification + OneSignal Web Push)
+            app(CustomerNotificationService::class)->notifyKiriminAjaStatus(
+                $order,
+                $event,
+                $custTitle,
+                $custBody,
+                $data,
+                $custExternalRef
+            );
+
+            // 2. Simpan & kirim ke Admin Toko + Kasir (Android naumil_rice_apps + Web Store Backend)
+            $existing = StoreNotification::where('store_id', $order->store_id)
+                ->where('external_ref', $storeExternalRef)
+                ->first();
+            if ($existing) {
+                return $existing;
+            }
+
+            try {
+                $notification = StoreNotification::create([
+                    'store_id' => $order->store_id,
+                    'order_id' => $order->id,
+                    'external_ref' => mb_substr($storeExternalRef, 0, 120),
+                    'type' => StoreNotification::TYPE_SHIPPING,
+                    'event' => $event,
+                    'title' => $storeTitle,
+                    'body' => $storeBody,
+                    'data' => $data,
+                ]);
+            } catch (QueryException $e) {
+                return StoreNotification::where('store_id', $order->store_id)
+                    ->where('external_ref', $storeExternalRef)
+                    ->first();
+            }
+
+            $id = $notification->id;
+            app()->terminating(function () use ($id) {
+                $this->sendPush($id);
+            });
+
+            return $notification;
+        } catch (\Throwable $e) {
+            Log::error('StoreNotification KiriminAja gagal dibuat: ' . $e->getMessage(), [
+                'order_id' => $order->id,
+                'event' => $event,
+            ]);
+            return null;
+        }
+    }
+
+    public static function kiriminAjaEventMeta(string $event): array
+    {
+        return match ($event) {
+            'shipping_order_created' => [
+                'status' => 'order_created',
+                'label' => 'Order KiriminAja Dibuat',
+                'store_prefix' => 'Order KiriminAja Masuk',
+                'customer_prefix' => 'Pesanan Pengiriman Dibuat',
+                'tts' => 'Order pengiriman KiriminAja baru masuk',
+            ],
+            'shipping_waiting' => [
+                'status' => 'waiting_shipment',
+                'label' => 'Menunggu Pickup Kurir',
+                'store_prefix' => 'Siap Pickup KiriminAja',
+                'customer_prefix' => 'Menunggu Pickup Kurir',
+                'tts' => 'Pesanan KiriminAja menunggu pickup kurir',
+            ],
+            'shipping_booked' => [
+                'status' => 'booked',
+                'label' => 'Pickup Dibuat (Booked)',
+                'store_prefix' => 'Pickup KiriminAja Dibook',
+                'customer_prefix' => 'Kurir Sudah Dipesan (Booked)',
+                'tts' => 'Pickup KiriminAja berhasil dibooking',
+            ],
+            'shipping_intransit' => [
+                'status' => 'shipped',
+                'label' => 'Dalam Perjalanan (In Transit)',
+                'store_prefix' => 'Kurir Dalam Perjalanan',
+                'customer_prefix' => 'Pesanan Sedang Dikirim Kurir',
+                'tts' => 'Pesanan KiriminAja sedang dalam perjalanan pengiriman',
+            ],
+            'shipping_delivered' => [
+                'status' => 'delivered',
+                'label' => 'Pesanan Tiba (Delivered)',
+                'store_prefix' => 'Pesanan Terkirim (Delivered)',
+                'customer_prefix' => 'Pesanan Telah Tiba!',
+                'tts' => 'Pesanan KiriminAja telah diterima pelanggan',
+            ],
+            'shipping_cancelled' => [
+                'status' => 'cancelled',
+                'label' => 'Pengiriman Dibatalkan',
+                'store_prefix' => 'Pickup KiriminAja Dibatalkan',
+                'customer_prefix' => 'Pengiriman Dibatalkan',
+                'tts' => 'Pengiriman KiriminAja dibatalkan',
+            ],
+            'shipping_returned' => [
+                'status' => 'returned',
+                'label' => 'Paket Dikembalikan (Returned)',
+                'store_prefix' => 'Paket KiriminAja Dikembalikan',
+                'customer_prefix' => 'Pengiriman Dikembalikan',
+                'tts' => 'Perhatian, paket KiriminAja dikembalikan',
+            ],
+            'shipping_problem' => [
+                'status' => 'problem',
+                'label' => 'Kendala Pengiriman',
+                'store_prefix' => 'Kendala KiriminAja',
+                'customer_prefix' => 'Perlu Ganti Layanan Kurir',
+                'tts' => 'Perhatian, terdapat kendala pengiriman KiriminAja',
+            ],
+            'shipping_service_changed' => [
+                'status' => 'waiting_shipment',
+                'label' => 'Layanan Kurir Diganti',
+                'store_prefix' => 'Kurir KiriminAja Diganti',
+                'customer_prefix' => 'Layanan Kurir Diperbarui',
+                'tts' => 'Layanan kurir KiriminAja telah diganti',
+            ],
+            'shipping_topup_paid' => [
+                'status' => 'waiting_shipment',
+                'label' => 'Selisih Ongkir Lunas',
+                'store_prefix' => 'Selisih Ongkir Lunas',
+                'customer_prefix' => 'Selisih Ongkir Lunas',
+                'tts' => 'Kekurangan ongkos kirim KiriminAja sudah lunas',
+            ],
+            default => [
+                'status' => $event,
+                'label' => 'Update Pengiriman',
+                'store_prefix' => 'Update KiriminAja',
+                'customer_prefix' => 'Update Pengiriman',
+                'tts' => 'Update status pengiriman KiriminAja',
+            ],
+        };
+    }
+
+    protected function composeKiriminAjaMessage(
+        Order $order,
+        string $event,
+        array $meta,
+        string $courierFull,
+        string $awb,
+        string $note,
+        bool $forCustomer
+    ): array {
+        $orderNo = $order->order_number;
+        $customerName = $order->client?->name ?? 'Pelanggan';
+        $awbPart = $awb !== '' ? " · Resi: {$awb}" : '';
+        $notePart = $note !== '' ? "\n{$note}" : '';
+
+        if ($forCustomer) {
+            $title = "{$meta['customer_prefix']} (#{$orderNo})";
+            $body = "Kurir: {$courierFull}{$awbPart}{$notePart}";
+            return [$title, trim($body)];
+        }
+
+        $title = "{$meta['store_prefix']} - {$customerName}";
+        $body = "Order #{$orderNo} · {$courierFull}{$awbPart}{$notePart}";
+        return [$title, trim($body)];
+    }
+
+    protected function buildKiriminAjaTtsMessage(Order $order, string $event, array $meta, string $courierLabel): string
+    {
+        $customerName = trim((string) ($order->client?->name ?? ''));
+        $namePart = $customerName !== '' ? " atas nama {$customerName}" : '';
+        $courierPart = $courierLabel !== '' && $courierLabel !== 'KURIR' ? " via {$courierLabel}" : '';
+        return "{$meta['tts']}{$namePart}{$courierPart}";
+    }
+
     protected function record(Order $order, string $type, string $event, array $extraData = []): ?StoreNotification
     {
         try {
@@ -300,7 +534,10 @@ class StoreNotificationService
             'fulfillment_type' => $order->fulfillment_type ?? 'pickup',
             'shipping_courier' => $order->shipping_courier,
             'shipping_service_name' => $order->shipping_service_name,
+            'shipping_type' => $order->shipping_type,
+            'shipping_status' => $order->shipping_status,
             'shipping_address' => $order->shipping_address,
+            'ka_order_id' => $order->ka_order_id,
             'ka_awb' => $order->ka_awb,
             'total' => (float) $order->total_amount,
             'payment_method' => $order->payment_method,
@@ -422,17 +659,21 @@ class StoreNotificationService
         $isCashierNotif = $notification->type === StoreNotification::TYPE_CASHIER;
         $isQrisStaticNotif = $notification->type === StoreNotification::TYPE_QRIS_STATIC
             || $notification->event === 'qris_static_paid';
+        $isShippingNotif = $notification->type === StoreNotification::TYPE_SHIPPING;
         // HANYA COD & Pembatalan yang memakai notif_pembelian.wav (channel COD).
+        // Shipping KiriminAja memakai channel naumil_shipping_v1 (suara notif_pembelian).
         // Pembayaran Tunai (Cash Kasir), QRIS Kasir, QR Static Midtrans, dan Pembayaran Online semuanya memakai notif_pembayaran.wav (channel Direct).
         $useCodChannel = in_array($notification->type, [StoreNotification::TYPE_COD, StoreNotification::TYPE_CANCEL], true);
-        $androidChannelId = $useCodChannel
-            ? config('onesignal.android_channel_cod')
-            : config('onesignal.android_channel_direct');
-        $androidSound = $useCodChannel ? 'notif_pembelian' : 'notif_pembayaran';
+        $androidChannelId = $isShippingNotif
+            ? config('onesignal.android_channel_shipping', 'naumil_shipping_v1')
+            : ($useCodChannel
+                ? config('onesignal.android_channel_cod')
+                : config('onesignal.android_channel_direct'));
+        $androidSound = ($useCodChannel || $isShippingNotif) ? 'notif_pembelian' : 'notif_pembayaran';
 
-        // Rincian menu TTS disiapkan dari snapshot untuk dikirim HANYA ke akun Kasir (kecuali QR Static karena tidak punya order/menu)
-        $itemsTtsSummary = $isQrisStaticNotif ? '' : (string) ($notification->data['items_tts_summary'] ?? '');
-        if (!$isQrisStaticNotif && $itemsTtsSummary === '' && !empty($notification->data['items'])) {
+        // Rincian menu TTS disiapkan dari snapshot untuk dikirim HANYA ke akun Kasir (kecuali QR Static & Shipping)
+        $itemsTtsSummary = ($isQrisStaticNotif || $isShippingNotif) ? '' : (string) ($notification->data['items_tts_summary'] ?? '');
+        if (!$isQrisStaticNotif && !$isShippingNotif && $itemsTtsSummary === '' && !empty($notification->data['items'])) {
             $itemsTtsSummary = collect($notification->data['items'])
                 ->map(fn ($i) => ((int) ($i['quantity'] ?? 1)) . ' ' . trim((string) ($i['name'] ?? '')))
                 ->filter()
@@ -462,6 +703,13 @@ class StoreNotificationService
             'acquirer' => (string) ($notification->data['acquirer'] ?? ''),
             'cancelled_by' => $notification->data['cancelled_by'] ?? '',
             'cancellation_reason' => $notification->data['cancellation_reason'] ?? '',
+            'shipping_status' => (string) ($notification->data['shipping_status'] ?? ''),
+            'shipping_status_label' => (string) ($notification->data['shipping_status_label'] ?? ''),
+            'shipping_courier' => (string) ($notification->data['shipping_courier'] ?? ''),
+            'shipping_service_name' => (string) ($notification->data['shipping_service_name'] ?? ''),
+            'ka_order_id' => (string) ($notification->data['ka_order_id'] ?? ''),
+            'ka_awb' => (string) ($notification->data['ka_awb'] ?? ''),
+            'tts_message' => (string) ($notification->data['tts_message'] ?? ''),
         ];
 
         $batches = [];
@@ -477,9 +725,9 @@ class StoreNotificationService
             $batches['cashier'] = [
                 'external_ids' => $cashierExternalIds,
                 'target_role' => User::ROLE_CASHIER,
-                // QR Static tidak terhubung ke order transaksi -> TTS kasir hanya nominal pembayaran berhasil
-                'include_items_tts' => !$isQrisStaticNotif,
-                'items_tts_summary' => $isQrisStaticNotif ? '' : $itemsTtsSummary,
+                // QR Static & Shipping tidak membacakan rincian menu
+                'include_items_tts' => !$isQrisStaticNotif && !$isShippingNotif,
+                'items_tts_summary' => ($isQrisStaticNotif || $isShippingNotif) ? '' : $itemsTtsSummary,
             ];
         }
 
@@ -497,9 +745,11 @@ class StoreNotificationService
                     // web_url: hanya untuk Web Push. Di aplikasi mobile, klik notifikasi ditangani
                     // oleh aplikasi (membuka halaman Notifikasi / Pesanan) lewat additionalData.
                     'web_url' => $url,
-                    'web_push_topic' => $notification->order_id
-                        ? 'order-' . $notification->order_id
-                        : 'notif-' . $notification->id,
+                    'web_push_topic' => $isShippingNotif
+                        ? 'order-' . ($notification->order_id ?? $notification->id) . '-' . $notification->event
+                        : ($notification->order_id
+                            ? 'order-' . $notification->order_id
+                            : 'notif-' . $notification->id),
                     'chrome_web_icon' => asset('favicon-192x192.png'),
                     // Android channel native:
                     // - COD / Cancel -> naumil_cod_v2 (notif_pembelian.wav)

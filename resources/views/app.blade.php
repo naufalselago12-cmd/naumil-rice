@@ -19,6 +19,11 @@
     <!-- Pusher JS for Laravel Reverb Real-time WebSockets -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pusher/8.3.0/pusher.min.js"></script>
 
+    @if(config('onesignal.app_id'))
+    <!-- OneSignal Web Push SDK v16 for Storefront Customer KiriminAja Notifications -->
+    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+    @endif
+
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @inertiaHead
 </head>

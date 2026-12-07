@@ -84,6 +84,7 @@ class StoreBackendNotificationController extends Controller
             'direct' => $query->where('type', StoreNotification::TYPE_DIRECT),
             'cashier' => $query->where('type', StoreNotification::TYPE_CASHIER),
             'qris_static' => $query->where('type', StoreNotification::TYPE_QRIS_STATIC),
+            'shipping' => $query->where('type', StoreNotification::TYPE_SHIPPING),
             'cancel' => $query->where('type', StoreNotification::TYPE_CANCEL),
             'unread' => $query->whereNull('read_at'),
             default => null,

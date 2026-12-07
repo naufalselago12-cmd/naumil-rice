@@ -53,6 +53,11 @@ class HandleInertiaRequests extends Middleware
                 'is_super_admin' => \Illuminate\Support\Facades\Auth::guard('superadmin')->check() 
                     || ($webUser && $webUser->isSuperAdmin()),
             ],
+            'onesignal' => [
+                'app_id' => config('onesignal.app_id'),
+                'safari_web_id' => config('onesignal.safari_web_id'),
+                'customer_external_id_prefix' => config('onesignal.customer_external_id_prefix', 'naumil-customer-'),
+            ],
         ];
     }
 }

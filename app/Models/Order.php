@@ -48,6 +48,15 @@ class Order extends Model
                     }
                 } elseif (in_array($order->payment_status, ['paid', 'payment_on_review'], true)) {
                     app(\App\Services\StoreNotificationService::class)->notifyDirectPayment($order);
+
+                    // Jika pesanan KiriminAja sudah lunas & belum dibook -> notifikasi status Waiting Pickup
+                    if ($order->payment_status === 'paid' && $order->isDelivery() && empty($order->ka_order_id)) {
+                        app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+                            $order,
+                            'shipping_waiting',
+                            ['shipping_note' => 'Pembayaran lunas, pesanan siap dibuatkan pickup KiriminAja.']
+                        );
+                    }
                 }
             }
         });

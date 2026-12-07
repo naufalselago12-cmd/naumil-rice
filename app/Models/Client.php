@@ -15,6 +15,8 @@ class Client extends Model
         'name',
         'whatsapp',
         'email',
+        'google_id',
+        'avatar',
         'address',
         'password',
         'gender',
@@ -113,6 +115,11 @@ class Client extends Model
     public function addresses()
     {
         return $this->hasMany(ClientAddress::class)->orderByDesc('is_default')->orderBy('id');
+    }
+
+    public function notifications()
+    {
+        return $this->hasMany(CustomerNotification::class)->orderByDesc('id');
     }
 
     /**

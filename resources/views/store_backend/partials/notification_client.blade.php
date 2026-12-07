@@ -34,11 +34,13 @@
     .naumil-toast.is-direct { border-left-color: #10b981; }
     .naumil-toast.is-cashier { border-left-color: #7c3aed; }
     .naumil-toast.is-qris-static { border-left-color: #0d9488; }
+    .naumil-toast.is-shipping { border-left-color: #0284c7; }
     .naumil-toast.is-cancel { border-left-color: #ef4444; }
     .naumil-toast .t-ico { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; background: #f59e0b; }
     .naumil-toast.is-direct .t-ico { background: #10b981; }
     .naumil-toast.is-cashier .t-ico { background: #7c3aed; }
     .naumil-toast.is-qris-static .t-ico { background: #0d9488; }
+    .naumil-toast.is-shipping .t-ico { background: #0284c7; }
     .naumil-toast.is-cancel .t-ico { background: #ef4444; }
     .naumil-toast .t-title { font-weight: 700; font-size: .88rem; color: #0f172a; line-height: 1.25; }
     .naumil-toast .t-sub { font-size: .78rem; color: #64748b; margin-top: 2px; }
@@ -111,20 +113,23 @@
         if (!host) return;
         const d = item.data || {};
         const isCancel = item.type === 'cancel';
+        const isShipping = item.type === 'shipping';
         const isCashier = item.type === 'cashier';
         const isQrisStatic = item.type === 'qris_static';
         const isDirect = item.type === 'direct';
         const a = document.createElement('a');
-        a.className = 'naumil-toast ' + (isCancel ? 'is-cancel' : (isQrisStatic ? 'is-qris-static' : (isCashier ? 'is-cashier' : (isDirect ? 'is-direct' : 'is-cod'))));
+        a.className = 'naumil-toast ' + (isCancel ? 'is-cancel' : (isShipping ? 'is-shipping' : (isQrisStatic ? 'is-qris-static' : (isCashier ? 'is-cashier' : (isDirect ? 'is-direct' : 'is-cod')))));
         a.href = cfg.pageUrl;
 
         const ico = document.createElement('div');
         ico.className = 't-ico';
-        ico.innerHTML = '<i class="fa-solid ' + (isCancel ? 'fa-ban' : (isQrisStatic ? 'fa-qrcode' : (isCashier ? 'fa-cash-register' : (isDirect ? 'fa-circle-check' : 'fa-bell-concierge')))) + '"></i>';
+        ico.innerHTML = '<i class="fa-solid ' + (isCancel ? 'fa-ban' : (isShipping ? 'fa-truck-fast' : (isQrisStatic ? 'fa-qrcode' : (isCashier ? 'fa-cash-register' : (isDirect ? 'fa-circle-check' : 'fa-bell-concierge'))))) + '"></i>';
         const box = document.createElement('div');
         const t = document.createElement('div'); t.className = 't-title'; t.textContent = item.title;
         const s = document.createElement('div'); s.className = 't-sub';
-        s.textContent = (d.payment_label || '') + ' \u2022 ' + rupiah(d.total);
+        s.textContent = isShipping
+            ? (item.body || ((d.shipping_status_label || 'KiriminAja') + ' \u2022 #' + (d.order_number || '')))
+            : ((d.payment_label || '') + ' \u2022 ' + rupiah(d.total));
         box.append(t, s);
         a.append(ico, box);
         host.prepend(a);

@@ -713,6 +713,11 @@
                 </button>
               </form>
 
+              <GoogleLoginButton
+                label="Masuk dengan Google"
+                return-to="/customer/profile"
+              />
+
               <!-- Resend activation helper -->
               <div v-if="showResendActivation" class="mt-4 p-3 bg-light rounded-4 border text-center">
                 <small class="text-muted d-block mb-2">Belum menerima email aktivasi verifikasi akun?</small>
@@ -1140,6 +1145,11 @@
                   <span>{{ registering ? 'Mendaftarkan Akun...' : 'Daftar & Kirim Email Verifikasi' }}</span>
                 </button>
               </form>
+
+              <GoogleLoginButton
+                label="Daftar Cepat dengan Google"
+                return-to="/customer/profile"
+              />
             </div>
           </div>
         </div>
@@ -1155,6 +1165,7 @@ import { Link, router } from '@inertiajs/vue3'
 import axios from 'axios'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import KiriminAjaRegionForm from '@/Components/KiriminAjaRegionForm.vue'
+import GoogleLoginButton from '@/Components/GoogleLoginButton.vue'
 
 const props = defineProps({
   initialClient: {
@@ -1849,12 +1860,26 @@ const getStatusBadgeClass = (status) => {
 }
 
 onMounted(() => {
+  const params = new URLSearchParams(window.location.search)
+  const googleError = params.get('google_error')
+  const googleLogin = params.get('google_login')
+  if (googleError) {
+    loginError.value = googleError
+    params.delete('google_error')
+    const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '')
+    window.history.replaceState({}, '', cleanUrl)
+  } else if (googleLogin === 'success') {
+    loginSuccessMsg.value = 'Berhasil masuk menggunakan akun Google!'
+    params.delete('google_login')
+    const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '')
+    window.history.replaceState({}, '', cleanUrl)
+  }
+
   if (props.initialClient) {
     syncCustomerData(props.initialClient)
   } else {
     fetchProfileData()
     // Jika dibuka dari tautan ?forgot=1 (mis. dari modal login StoreFront / Campaign)
-    const params = new URLSearchParams(window.location.search)
     if (params.get('forgot') === '1') {
       const prefillEmail = params.get('email') || ''
       if (prefillEmail) {

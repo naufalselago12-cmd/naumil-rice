@@ -386,6 +386,18 @@ class ShippingService
             ),
         ]);
 
+        app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+            $order->fresh(['store', 'client', 'items']),
+            'shipping_booked',
+            [
+                'ka_order_id' => $parsed['order_id'] ?: $partnerOrderId,
+                'ka_awb' => $parsed['awb'] ?? '',
+                'shipping_note' => $parsed['awb']
+                    ? 'Pickup berhasil dibuat dengan No. Resi ' . $parsed['awb']
+                    : 'Pickup berhasil dibuat, menunggu kurir menjemput paket.',
+            ]
+        );
+
         return $parsed + ['response' => $response];
     }
 
@@ -739,6 +751,12 @@ class ShippingService
             'note' => 'Pengiriman KiriminAja dibatalkan: ' . $reason,
         ]);
 
+        app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+            $order->fresh(['store', 'client', 'items']),
+            'shipping_cancelled',
+            ['shipping_note' => 'Alasan: ' . $reason]
+        );
+
         return $res;
     }
 
@@ -842,6 +860,12 @@ class ShippingService
         } catch (\Throwable $e) {
             // Reverb mungkin tidak berjalan
         }
+
+        app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+            $order->fresh(['store', 'client', 'items']),
+            'shipping_problem',
+            ['shipping_note' => $cleanReason]
+        );
 
         return $serviceChange;
     }
@@ -1016,6 +1040,14 @@ class ShippingService
             // Reverb mungkin tidak berjalan
         }
 
+        app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+            $fresh,
+            'shipping_service_changed',
+            [
+                'shipping_note' => "{$actorLabel} mengganti kurir dari {$oldCourier} ke {$newCourierLabel} — {$newServiceLabel}." . $extraNote,
+            ]
+        );
+
         return $fresh;
     }
 
@@ -1150,6 +1182,14 @@ class ShippingService
         } catch (\Throwable $e) {
         }
 
+        app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+            $fresh,
+            'shipping_topup_paid',
+            [
+                'shipping_note' => 'Kekurangan ongkir Rp ' . number_format((float) ($topup['amount'] ?? 0), 0, ',', '.') . " lunas ({$via}). Siap dibuat pickup.",
+            ]
+        );
+
         return $fresh;
     }
 
@@ -1211,10 +1251,34 @@ class ShippingService
                 'note' => trim(($note ? $note . ': ' : '') . 'status kirim ' . $shippingStatus . ($awb ? ' (AWB ' . $awb . ')' : '')),
             ]);
 
+            $freshOrder = $order->fresh(['store', 'client', 'items.menu', 'statusLogs', 'campaign']);
             try {
-                broadcast(new \App\Events\OrderStatusUpdated($order->fresh(['store', 'client', 'items.menu', 'statusLogs', 'campaign'])));
+                broadcast(new \App\Events\OrderStatusUpdated($freshOrder));
             } catch (\Throwable $e) {
                 // reverb mungkin tidak aktif
+            }
+
+            if (isset($changes['shipping_status'])) {
+                $eventMap = [
+                    self::STATUS_WAITING => 'shipping_waiting',
+                    self::STATUS_BOOKED => 'shipping_booked',
+                    self::STATUS_SHIPPED => 'shipping_intransit',
+                    self::STATUS_DELIVERED => 'shipping_delivered',
+                    self::STATUS_CANCELLED => 'shipping_cancelled',
+                    self::STATUS_RETURNED => 'shipping_returned',
+                    self::STATUS_PROBLEM => 'shipping_problem',
+                ];
+                $kaEvent = $eventMap[$shippingStatus] ?? null;
+                if ($kaEvent) {
+                    app(\App\Services\StoreNotificationService::class)->notifyKiriminAjaStatus(
+                        $freshOrder,
+                        $kaEvent,
+                        [
+                            'ka_awb' => $awb ?? $freshOrder->ka_awb ?? '',
+                            'shipping_note' => $note ?: ('Status pengiriman berubah menjadi ' . strtoupper($shippingStatus)),
+                        ]
+                    );
+                }
             }
         }
     }

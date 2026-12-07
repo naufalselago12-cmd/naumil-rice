@@ -11,6 +11,7 @@ class StoreNotification extends Model
     public const TYPE_CANCEL = 'cancel';           // Pesanan dibatalkan (customer / admin)
     public const TYPE_CASHIER = 'cashier';         // Transaksi POS Kasir (Cash / QRIS Midtrans)
     public const TYPE_QRIS_STATIC = 'qris_static'; // Pembayaran QR Static Midtrans (tanpa order transaksi)
+    public const TYPE_SHIPPING = 'shipping';       // Semua perubahan status pengiriman KiriminAja
 
     protected $fillable = [
         'store_id',

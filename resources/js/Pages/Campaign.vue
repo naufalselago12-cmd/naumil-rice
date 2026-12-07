@@ -600,6 +600,14 @@
                       <i v-else class="fa-solid fa-right-to-bracket me-1"></i>
                       <span>{{ loggingIn ? 'Memverifikasi...' : 'Masuk Akun' }}</span>
                     </button>
+
+                    <GoogleLoginButton
+                      label="Masuk dengan Google"
+                      :return-to="`/campaign/${token}?open_checkout=1&fulfillment=${deliveryState.fulfillment_type}`"
+                      :store-id="store?.id"
+                      compact
+                      @before-redirect="backupCampaignCartForGoogleLogin"
+                    />
                   </div>
                 </div>
               </div>
@@ -646,6 +654,8 @@
               :total-qty="totalCartQty"
               :subtotal-after-discount="Math.max(0, cartSubtotal - calculatedDiscount)"
               @fulfillment-changed="handleFulfillmentChanged"
+              @require-account="switchToAccountForDelivery"
+              @google-login="startGoogleLoginForDelivery"
             />
 
             <!-- 4. Payment Method Selection -->
@@ -861,6 +871,7 @@ import axios from 'axios'
 import confetti from 'canvas-confetti'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import CheckoutDeliveryPanel from '@/Components/CheckoutDeliveryPanel.vue'
+import GoogleLoginButton from '@/Components/GoogleLoginButton.vue'
 
 const props = defineProps({
   token: {
@@ -1014,11 +1025,34 @@ const deliveryState = ref({
 })
 
 const handleFulfillmentChanged = (type) => {
-  if (type === 'delivery' && clientForm.value.payment_method === 'Bayar Terima Makanan') {
-    clientForm.value.payment_method = store.value?.payment_type === 'payment_gateway'
-      ? (store.value?.payment_gateway_provider === 'mayar' ? 'Payment Gateway (Mayar.id)' : 'Payment Gateway (Midtrans)')
-      : 'QRIS Statik'
+  if (type === 'delivery') {
+    if (clientForm.value.payment_method === 'Bayar Terima Makanan') {
+      clientForm.value.payment_method = store.value?.payment_type === 'payment_gateway'
+        ? (store.value?.payment_gateway_provider === 'mayar' ? 'Payment Gateway (Mayar.id)' : 'Payment Gateway (Midtrans)')
+        : 'QRIS Statik'
+    }
+    if (isReturningUser.value && checkoutMode.value !== 'loyalty') {
+      checkoutMode.value = 'loyalty'
+    }
   }
+}
+
+const backupCampaignCartForGoogleLogin = () => {
+  try {
+    localStorage.setItem('naumil_campaign_cart_' + props.token, JSON.stringify(cart.value))
+  } catch (e) {}
+}
+
+const switchToAccountForDelivery = () => {
+  checkoutMode.value = 'loyalty'
+  loyaltySubTab.value = 'login'
+}
+
+const startGoogleLoginForDelivery = () => {
+  backupCampaignCartForGoogleLogin()
+  const returnTo = `/campaign/${props.token}?open_checkout=1&fulfillment=delivery`
+  const storeParam = store.value?.id ? `&store_id=${store.value.id}` : ''
+  window.location.href = `/auth/google?return_to=${encodeURIComponent(returnTo)}${storeParam}`
 }
 
 const loadSavedAddressesForClient = async (user) => {
@@ -1546,6 +1580,11 @@ const submitOrder = async () => {
   }
 
   const isDelivery = Boolean(store.value?.delivery_enabled && deliveryState.value.fulfillment_type === 'delivery')
+  if (isDelivery && (!isReturningUser.value || checkoutMode.value !== 'loyalty')) {
+    checkoutMode.value = 'loyalty'
+    alert('Untuk pengiriman Kirim Langsung ke Rumah, Anda wajib masuk atau membuat akun terlebih dahulu (bisa sekali klik dengan Google).')
+    return
+  }
   if (isDelivery) {
     if (clientForm.value.payment_method === 'Bayar Terima Makanan') {
       alert('Pengiriman Kirim Langsung ke Rumah wajib menggunakan pembayaran langsung (QRIS / Payment Gateway).')
@@ -1681,6 +1720,27 @@ onMounted(() => {
     try {
       cart.value = JSON.parse(savedCart)
     } catch (e) {}
+  }
+
+  // Handle redirect kembali setelah Login Google dari modal checkout
+  const urlParams = new URLSearchParams(window.location.search)
+  if (urlParams.get('google_error')) {
+    alert(urlParams.get('google_error'))
+    urlParams.delete('google_error')
+    window.history.replaceState({}, '', window.location.pathname + (urlParams.toString() ? '?' + urlParams.toString() : ''))
+  } else if (urlParams.get('google_login') === 'success') {
+    checkoutMode.value = 'loyalty'
+    if (urlParams.get('fulfillment') === 'delivery') {
+      deliveryState.value.fulfillment_type = 'delivery'
+      handleFulfillmentChanged('delivery')
+    }
+    if (urlParams.get('open_checkout') === '1') {
+      showCheckoutModal.value = true
+    }
+    urlParams.delete('google_login')
+    urlParams.delete('open_checkout')
+    urlParams.delete('fulfillment')
+    window.history.replaceState({}, '', window.location.pathname + (urlParams.toString() ? '?' + urlParams.toString() : ''))
   }
 
   // Listen for open cart event from header navbar

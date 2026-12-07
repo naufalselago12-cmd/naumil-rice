@@ -53,6 +53,44 @@
 
     <!-- Form Alamat + Kurir Saat Memilih Kirim Langsung -->
     <div v-if="modelValue.fulfillment_type === 'delivery'" class="cdp-delivery-box">
+      <!-- WAJIB AKUN: Jika belum login sebagai Pelanggan Setia, blokir form delivery & arahkan login/daftar/Google -->
+      <div v-if="!isLoyalty" class="cdp-auth-gate">
+        <div class="cdp-auth-gate-icon">
+          <i class="fa-solid fa-user-lock"></i>
+        </div>
+        <div class="cdp-auth-gate-content">
+          <h6 class="cdp-auth-gate-title">Wajib Masuk / Buat Akun untuk Kirim Langsung</h6>
+          <p class="cdp-auth-gate-desc">
+            Untuk menggunakan layanan <strong>Kirim Langsung ke Rumah (KiriminAja)</strong>, Anda wajib masuk atau membuat akun terlebih dahulu agar alamat tersimpan aman dan Anda menerima <strong>notifikasi status kurir realtime</strong>.
+          </p>
+          <div class="cdp-auth-gate-actions">
+            <button
+              type="button"
+              class="cdp-btn-google"
+              @click="$emit('google-login')"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+              </svg>
+              <span>Lanjutkan dengan Google</span>
+            </button>
+            <button
+              type="button"
+              class="cdp-btn-account"
+              @click="$emit('require-account')"
+            >
+              <i class="fa-solid fa-crown"></i>
+              <span>Masuk / Daftar Manual</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hanya tampil jika sudah login akun -->
+      <template v-else>
       <!-- PELANGGAN SETIA: Pilihan Buku Alamat (Simpan 1 Kali, Tambah Alamat Baru Kapan Saja) -->
       <div v-if="isLoyalty && savedAddresses.length > 0 && !addingNewAddress" class="cdp-address-block">
         <div class="cdp-header-row">
@@ -232,6 +270,7 @@
           </div>
         </div>
       </div>
+      </template>
     </div>
   </div>
 </template>
@@ -250,7 +289,7 @@ const props = defineProps({
   modelValue: { type: Object, required: true },
 })
 
-const emit = defineEmits(['update:modelValue', 'fulfillment-changed'])
+const emit = defineEmits(['update:modelValue', 'fulfillment-changed', 'require-account', 'google-login'])
 
 const addingNewAddress = ref(false)
 const quoting = ref(false)
@@ -1024,6 +1063,98 @@ onBeforeUnmount(() => {
   font-size: 0.9rem;
   color: #15803d;
   white-space: nowrap;
+}
+
+.cdp-auth-gate {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+  padding: 1rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1.5px solid #f59e0b;
+}
+
+.cdp-auth-gate-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #d97706;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.cdp-auth-gate-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.cdp-auth-gate-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #78350f;
+}
+
+.cdp-auth-gate-desc {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #92400e;
+}
+
+.cdp-auth-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cdp-btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  transition: all 0.15s ease;
+}
+
+.cdp-btn-google:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+}
+
+.cdp-btn-account {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 9px;
+  border: none;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cdp-btn-account:hover {
+  background: #b45309;
+  transform: translateY(-1px);
 }
 </style>
 

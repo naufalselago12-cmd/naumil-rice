@@ -88,6 +88,17 @@ class OrderApiController extends Controller
         }
 
         if ($fulfillmentType === Order::FULFILLMENT_DELIVERY) {
+            // Alur baru: Kirim Langsung ke Rumah WAJIB memiliki akun terdaftar & aktif (Pelanggan Setia / Login Google)
+            $sessionClientId = session('customer_client_id');
+            $authClient = $sessionClientId ? Client::find($sessionClientId) : null;
+            if (!$authClient || !$authClient->is_loyalty_member || !$authClient->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'requires_account' => true,
+                    'message' => 'Pengiriman Kirim Langsung ke Rumah wajib menggunakan akun terdaftar. Silakan masuk atau daftar akun terlebih dahulu (bisa sekali klik menggunakan Google).',
+                ], 422);
+            }
+
             $deliveryStore = \App\Models\Store::findOrFail($validated['store_id']);
             if (!$deliveryStore->isDeliveryAvailable()) {
                 return response()->json([
@@ -632,7 +643,15 @@ class OrderApiController extends Controller
             }
 
             // 13. Notifikasi admin toko (COD: pesanan masuk; bayar langsung: menunggu pembayaran masuk)
-            app(\App\Services\StoreNotificationService::class)->notifyOrderPlaced($order);
+            $storeNotif = app(\App\Services\StoreNotificationService::class);
+            $storeNotif->notifyOrderPlaced($order);
+
+            // 13b. Notifikasi KiriminAja Order Created (Android + Web Store Backend + Web Storefront)
+            if ($fulfillmentType === Order::FULFILLMENT_DELIVERY) {
+                $storeNotif->notifyKiriminAjaStatus($order, 'shipping_order_created', [
+                    'shipping_note' => 'Order pengiriman KiriminAja baru dibuat, menunggu pembayaran & proses pickup.',
+                ]);
+            }
 
             return response()->json([
                 'success' => true,

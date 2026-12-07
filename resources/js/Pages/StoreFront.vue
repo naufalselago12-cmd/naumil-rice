@@ -603,6 +603,21 @@
                     </button>
                   </div>
 
+                  <!-- Lengkapi Nomor WhatsApp jika login via Google pertama kali -->
+                  <div v-if="!customerData?.whatsapp" class="mt-2 p-2 rounded bg-white border border-warning">
+                    <label class="form-label small fw-bold mb-1">
+                      <i class="fa-brands fa-whatsapp text-success me-1"></i>
+                      Nomor HP / WhatsApp Penerima <span class="text-danger">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      v-model="customerForm.whatsapp"
+                      class="form-input font-mono"
+                      placeholder="Contoh: 081298765432 (wajib untuk kurir)"
+                      required
+                    />
+                  </div>
+
                   <!-- Promo Pelanggan Setia Selector (If Store Has Active Promos) -->
                   <div v-if="availablePromos.length > 0" class="mt-3 pt-3 border-top">
                     <label class="form-label small fw-bold"><i class="fa-solid fa-tags text-primary me-1"></i> Pilih Promo Pelanggan Setia:</label>
@@ -758,6 +773,14 @@
                         <i v-else class="fa-solid fa-paper-plane me-2"></i>
                         <span>{{ registeringLoyalty ? 'Mendaftarkan Akun...' : 'Daftar & Kirim Email Verifikasi' }}</span>
                       </button>
+
+                      <GoogleLoginButton
+                        label="Daftar Cepat dengan Google"
+                        :return-to="`/${store.slug}?open_checkout=1&fulfillment=${deliveryState.fulfillment_type}`"
+                        :store-id="store.id"
+                        compact
+                        @before-redirect="backupCartForGoogleLogin"
+                      />
                     </div>
                   </div>
 
@@ -787,6 +810,14 @@
                       <i v-else class="fa-solid fa-right-to-bracket me-2"></i>
                       <span>{{ loggingInLoyalty ? 'Memverifikasi...' : 'Masuk ke Akun Pelanggan Setia' }}</span>
                     </button>
+
+                    <GoogleLoginButton
+                      label="Masuk dengan Google"
+                      :return-to="`/${store.slug}?open_checkout=1&fulfillment=${deliveryState.fulfillment_type}`"
+                      :store-id="store.id"
+                      compact
+                      @before-redirect="backupCartForGoogleLogin"
+                    />
                   </div>
                 </div>
               </div>
@@ -834,6 +865,8 @@
                 :total-qty="cartTotalQuantity"
                 :subtotal-after-discount="Math.max(0, cartTotalPrice - loyaltyPromoDiscount)"
                 @fulfillment-changed="handleFulfillmentChanged"
+                @require-account="switchToAccountForDelivery"
+                @google-login="startGoogleLoginForDelivery"
               />
 
               <!-- 3. Payment Method Selector -->
@@ -1095,6 +1128,7 @@ import { Link, router } from '@inertiajs/vue3'
 import axios from 'axios'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import CheckoutDeliveryPanel from '@/Components/CheckoutDeliveryPanel.vue'
+import GoogleLoginButton from '@/Components/GoogleLoginButton.vue'
 import { fuzzySearchMenus } from '@/utils/menuSearch'
 
 const props = defineProps({
@@ -1460,11 +1494,35 @@ const deliveryState = ref({
 })
 
 const handleFulfillmentChanged = (type) => {
-  if (type === 'delivery' && paymentMethod.value === 'Bayar Terima Makanan') {
-    paymentMethod.value = props.store.payment_type === 'payment_gateway'
-      ? (props.store.payment_gateway_provider === 'mayar' ? 'Payment Gateway (Mayar.id)' : 'Payment Gateway (Midtrans)')
-      : 'QRIS Statik'
+  if (type === 'delivery') {
+    if (paymentMethod.value === 'Bayar Terima Makanan') {
+      paymentMethod.value = props.store.payment_type === 'payment_gateway'
+        ? (props.store.payment_gateway_provider === 'mayar' ? 'Payment Gateway (Mayar.id)' : 'Payment Gateway (Midtrans)')
+        : 'QRIS Statik'
+    }
+    if (isCustomerLoggedIn.value && checkoutMode.value !== 'loyalty') {
+      checkoutMode.value = 'loyalty'
+    }
   }
+}
+
+const backupCartForGoogleLogin = () => {
+  try {
+    localStorage.setItem('naumil_customer_cart_backup', JSON.stringify(cartItems.value))
+    localStorage.setItem('naumil_last_store_slug', props.store.slug)
+    localStorage.setItem('naumil_return_store_url', window.location.href)
+  } catch (e) {}
+}
+
+const switchToAccountForDelivery = () => {
+  checkoutMode.value = 'loyalty'
+  loyaltyAuthTab.value = 'login'
+}
+
+const startGoogleLoginForDelivery = () => {
+  backupCartForGoogleLogin()
+  const returnTo = `/${props.store.slug}?open_checkout=1&fulfillment=delivery`
+  window.location.href = `/auth/google?return_to=${encodeURIComponent(returnTo)}&store_id=${props.store.id}`
 }
 
 const cartFinalPrice = computed(() => {
@@ -1653,6 +1711,27 @@ onMounted(() => {
         cartItems.value = parsed
       }
     } catch (e) {}
+  }
+
+  // Handle redirect kembali setelah Login Google dari modal checkout
+  const urlParams = new URLSearchParams(window.location.search)
+  if (urlParams.get('google_error')) {
+    alert(urlParams.get('google_error'))
+    urlParams.delete('google_error')
+    window.history.replaceState({}, '', window.location.pathname + (urlParams.toString() ? '?' + urlParams.toString() : ''))
+  } else if (urlParams.get('google_login') === 'success') {
+    checkoutMode.value = 'loyalty'
+    if (urlParams.get('fulfillment') === 'delivery') {
+      deliveryState.value.fulfillment_type = 'delivery'
+      handleFulfillmentChanged('delivery')
+    }
+    if (urlParams.get('open_checkout') === '1') {
+      showCartModal.value = true
+    }
+    urlParams.delete('google_login')
+    urlParams.delete('open_checkout')
+    urlParams.delete('fulfillment')
+    window.history.replaceState({}, '', window.location.pathname + (urlParams.toString() ? '?' + urlParams.toString() : ''))
   }
 
   // Listen for open cart event from header navbar
@@ -2099,6 +2178,12 @@ const submitOrder = async () => {
   }
 
   const isDelivery = Boolean(props.store?.delivery_enabled && deliveryState.value.fulfillment_type === 'delivery')
+
+  if (isDelivery && (!isCustomerLoggedIn.value || checkoutMode.value !== 'loyalty')) {
+    checkoutMode.value = 'loyalty'
+    alert('Untuk pengiriman Kirim Langsung ke Rumah, Anda wajib masuk atau membuat akun terlebih dahulu (bisa sekali klik dengan Google).')
+    return
+  }
 
   if (!finalName || !finalEmail || !finalWa || (!props.store?.delivery_enabled && !finalAddress)) {
     alert('Mohon lengkapi Nama Lengkap, Nomor HP / WhatsApp, Email Aktif, dan Alamat Pengiriman.')

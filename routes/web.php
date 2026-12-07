@@ -261,6 +261,10 @@ Route::get('/orders/{order_number}/print', [StoreFrontController::class, 'printO
 // Customer Account Activation Link
 Route::get('/customer/activate/{token}', [\App\Http\Controllers\CustomerAuthController::class, 'activate'])->name('customer.activate');
 
+// Google OAuth 2.0 Login / Register Pelanggan Setia
+Route::get('/auth/google', [\App\Http\Controllers\GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
+Route::get('/auth/google/callback', [\App\Http\Controllers\GoogleAuthController::class, 'callback'])->name('auth.google.callback');
+
 // Customer Loyalty Profile Page (Frontend)
 Route::get('/customer/profile', [\App\Http\Controllers\CustomerAuthController::class, 'profileView'])->name('customer.profile');
 Route::get('/loyalty/claim/{token}', [\App\Http\Controllers\CustomerAuthController::class, 'claimPointQr'])->name('loyalty.claimQr');
@@ -290,4 +294,4 @@ Route::match(['get', 'post'], '/api/payment/mayar/webhook/{store_slug?}', [\App\
 // Menampilkan seluruh data yang terikat ke toko tersebut
 Route::get('/{store_slug}', [StoreFrontController::class, 'show'])
     ->name('store.front')
-    ->where('store_slug', '^(?!superadmin|backend|admin|api|campaign|po|trace|stores|storage|build|favicon|customer|payment|loyalty|orders|notification).*$');
+    ->where('store_slug', '^(?!superadmin|backend|admin|api|campaign|po|trace|stores|storage|build|favicon|customer|payment|loyalty|orders|notification|auth).*$');

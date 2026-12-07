@@ -21,6 +21,7 @@
     .legend-chip.direct { background: #d1fae5; color: #065f46; }
     .legend-chip.cashier { background: #ede9fe; color: #5b21b6; }
     .legend-chip.qris_static { background: #ccfbf1; color: #115e59; }
+    .legend-chip.shipping { background: #e0f2fe; color: #075985; }
     .legend-chip.cancel { background: #fee2e2; color: #991b1b; }
 
     .filter-tabs .btn { border-radius: 999px; font-size: .82rem; font-weight: 600; }
@@ -36,6 +37,8 @@
     .n-card.cashier::before { background: linear-gradient(180deg, #7c3aed, #4f46e5); }
     .n-card.qris_static { background: linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%); border-color: #99f6e4; }
     .n-card.qris_static::before { background: linear-gradient(180deg, #0d9488, #0f766e); }
+    .n-card.shipping { background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%); border-color: #7dd3fc; }
+    .n-card.shipping::before { background: linear-gradient(180deg, #0284c7, #0369a1); }
     .n-card.cancel { background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%); border-color: #fecaca; }
     .n-card.cancel::before { background: linear-gradient(180deg, #ef4444, #b91c1c); }
     .n-card.unread { box-shadow: 0 6px 18px rgba(15,23,42,.08); }
@@ -48,6 +51,7 @@
     .direct .n-icon { background: linear-gradient(135deg, #10b981, #059669); }
     .cashier .n-icon { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
     .qris_static .n-icon { background: linear-gradient(135deg, #0d9488, #0f766e); }
+    .shipping .n-icon { background: linear-gradient(135deg, #0284c7, #0369a1); }
     .cancel .n-icon { background: linear-gradient(135deg, #ef4444, #b91c1c); }
 
     .n-name { font-weight: 800; color: #0f172a; font-size: 1.02rem; line-height: 1.2; }
@@ -57,6 +61,7 @@
     .direct .n-badge { background: #10b981; color: #fff; }
     .cashier .n-badge { background: #7c3aed; color: #fff; }
     .qris_static .n-badge { background: #0d9488; color: #fff; }
+    .shipping .n-badge { background: #0284c7; color: #fff; }
     .cancel .n-badge { background: #ef4444; color: #fff; }
     .n-unread-dot { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; display: inline-block; margin-right: 6px; }
 
@@ -108,6 +113,7 @@
         <span class="legend-chip direct"><i class="fa-solid fa-circle-check"></i> Bayar Langsung · Online</span>
         <span class="legend-chip cashier"><i class="fa-solid fa-cash-register"></i> Kasir (POS) · Cash / QRIS</span>
         <span class="legend-chip qris_static"><i class="fa-solid fa-qrcode"></i> QR Static Midtrans</span>
+        <span class="legend-chip shipping"><i class="fa-solid fa-truck-fast"></i> KiriminAja</span>
     </div>
     <div class="d-flex flex-wrap gap-2 align-items-center">
         <div class="btn-group filter-tabs" role="group" id="filterTabs">
@@ -117,6 +123,7 @@
             <button type="button" class="btn btn-sm btn-outline-success" data-filter="direct">Bayar Langsung</button>
             <button type="button" class="btn btn-sm btn-outline-primary" data-filter="cashier" style="border-color:#7c3aed;color:#7c3aed;">Kasir (POS)</button>
             <button type="button" class="btn btn-sm btn-outline-info" data-filter="qris_static" style="border-color:#0d9488;color:#0d9488;">QR Static</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-filter="shipping" style="border-color:#0284c7;color:#0284c7;">KiriminAja</button>
             <button type="button" class="btn btn-sm btn-outline-danger" data-filter="cancel">Dibatalkan</button>
         </div>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="btnReadAll"><i class="fa-solid fa-check-double me-1"></i>Tandai semua dibaca</button>
@@ -165,19 +172,20 @@
         const isCashier = item.type === 'cashier';
         const isCashierCash = isCashier && item.event === 'cashier_cash_paid';
         const isQrisStatic = item.type === 'qris_static' || item.event === 'qris_static_paid';
+        const isShipping = item.type === 'shipping';
         const isCancel = item.type === 'cancel';
-        const cardType = isCancel ? 'cancel' : (isQrisStatic ? 'qris_static' : (isCashier ? 'cashier' : (isCod ? 'cod' : 'direct')));
+        const cardType = isCancel ? 'cancel' : (isShipping ? 'shipping' : (isQrisStatic ? 'qris_static' : (isCashier ? 'cashier' : (isCod ? 'cod' : 'direct'))));
         const card = el('div', 'n-card ' + cardType + (item.is_read ? '' : ' unread') + (isNew ? ' is-new' : ''));
         card.dataset.id = item.id;
 
         // Header
         const head = el('div', 'd-flex align-items-start gap-3');
         const icon = el('div', 'n-icon');
-        icon.innerHTML = '<i class="fa-solid ' + (isCancel ? 'fa-ban' : (isQrisStatic ? 'fa-qrcode' : (isCashier ? 'fa-cash-register' : (isCod ? 'fa-bell-concierge' : 'fa-circle-check')))) + '"></i>';
+        icon.innerHTML = '<i class="fa-solid ' + (isCancel ? 'fa-ban' : (isShipping ? 'fa-truck-fast' : (isQrisStatic ? 'fa-qrcode' : (isCashier ? 'fa-cash-register' : (isCod ? 'fa-bell-concierge' : 'fa-circle-check'))))) + '"></i>';
         const who = el('div', 'flex-grow-1');
         const nameRow = el('div', 'n-name');
         if (!item.is_read) nameRow.append(el('span', 'n-unread-dot'));
-        nameRow.append(document.createTextNode(d.customer_name || (isQrisStatic ? 'Pembayaran QR Static Midtrans' : (isCashier ? 'Kasir POS' : 'Pelanggan'))));
+        nameRow.append(document.createTextNode(isShipping ? (item.title || 'Update KiriminAja') : (d.customer_name || (isQrisStatic ? 'Pembayaran QR Static Midtrans' : (isCashier ? 'Kasir POS' : 'Pelanggan')))));
         const meta = el('div', 'n-meta');
         meta.textContent = '#' + (d.order_number || '-') + ' · ' + item.created_human + ' · ';
         const ago = el('span', 'js-ago', timeAgo(item.created_at));
@@ -187,11 +195,12 @@
         who.append(nameRow, meta);
 
         let label = isCancel ? 'PESANAN DIBATALKAN'
+            : (isShipping ? ('KIRIMINAJA · ' + String(d.shipping_status_label || d.shipping_status || 'UPDATE').toUpperCase())
             : (isQrisStatic ? 'QR STATIC MIDTRANS · LUNAS'
             : (isCashier
                 ? (isCashierCash ? 'KASIR · TUNAI (CASH) LUNAS' : 'KASIR · QRIS MIDTRANS LUNAS')
                 : (isCod ? 'COD · BAYAR SETELAH MAKANAN JADI'
-                    : (item.event === 'payment_review' ? 'BAYAR LANGSUNG · MENUNGGU VERIFIKASI' : 'BAYAR LANGSUNG · LUNAS'))));
+                    : (item.event === 'payment_review' ? 'BAYAR LANGSUNG · MENUNGGU VERIFIKASI' : 'BAYAR LANGSUNG · LUNAS')))));
         if (isCancel && d.cancelled_by) {
             label += ' (' + (d.cancelled_by === 'customer' ? 'PELANGGAN' : 'ADMIN') + ')';
         }
@@ -201,6 +210,11 @@
             const reasonBox = el('div', 'alert alert-danger py-1 px-2 my-2 small');
             reasonBox.innerHTML = '<strong>Alasan Pembatalan:</strong> ' + d.cancellation_reason;
             who.append(reasonBox);
+        }
+        if (isShipping && item.body) {
+            const shipBox = el('div', 'alert alert-info py-1 px-2 my-2 small mb-0');
+            shipBox.textContent = item.body;
+            who.append(shipBox);
         }
 
         // Rincian pembelian / info QR Static

@@ -71,6 +71,11 @@ Route::prefix('v1')->group(function () {
     Route::get('/customer/current-session', [\App\Http\Controllers\CustomerAuthController::class, 'currentSession']);
     Route::post('/customer/logout', [\App\Http\Controllers\CustomerAuthController::class, 'logout']);
 
+    // 6a. Customer Realtime Notifications (KiriminAja Shipping & Order Push/Feed)
+    Route::get('/customer/notifications', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'feed']);
+    Route::post('/customer/notifications/read-all', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'markAllRead']);
+    Route::post('/customer/notifications/{notification}/read', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'markRead'])->whereNumber('notification');
+
     // 6b. Customer Address Book (Pelanggan Setia Multi-Alamat)
     Route::get('/customer/addresses', [\App\Http\Controllers\Api\ClientAddressController::class, 'index']);
     Route::post('/customer/addresses', [\App\Http\Controllers\Api\ClientAddressController::class, 'store']);
