@@ -204,7 +204,35 @@ class GoogleAuthController extends Controller
                 return $client;
             });
 
-            // Pastikan belum login penuh sebelum verifikasi OTP selesai
+            // Jika email sudah teraktivasi/terverifikasi sebelumnya, langsung masuk tanpa perlu OTP lagi
+            if ($client->isVerified()) {
+                session()->forget('google_otp_pending');
+
+                session([
+                    'customer_client_id' => $client->id,
+                    'customer_email' => $client->email,
+                    'customer_name' => $client->name,
+                    'customer_is_loyalty' => true,
+                ]);
+
+                // Klaim QR Point struk jika ada yang tertunda
+                $pendingClaimToken = trim((string) (
+                    session('pending_loyalty_claim_token')
+                    ?: $request->cookie('naumil_pending_claim_token', '')
+                ));
+                if ($pendingClaimToken !== '') {
+                    OrderReceiptHelper::claimOrderPointsByToken($pendingClaimToken, $client);
+                    session()->forget('pending_loyalty_claim_token');
+                }
+
+                $redirect = $this->redirectWithParam($returnTo, 'google_login', 'success');
+                if ($pendingClaimToken !== '') {
+                    $redirect->withoutCookie('naumil_pending_claim_token');
+                }
+                return $redirect;
+            }
+
+            // Akun baru / email belum teraktivasi -> wajib verifikasi OTP 1 kali saja untuk aktivasi email
             session()->forget([
                 'customer_client_id',
                 'customer_email',
