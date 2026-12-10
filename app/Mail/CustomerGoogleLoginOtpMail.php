@@ -15,11 +15,13 @@ class CustomerGoogleLoginOtpMail extends Mailable
 
     public Client $client;
     public string $otp;
+    public bool $embedLogo;
 
-    public function __construct(Client $client, string $otp)
+    public function __construct(Client $client, string $otp, bool $embedLogo = true)
     {
         $this->client = $client;
         $this->otp = $otp;
+        $this->embedLogo = $embedLogo;
     }
 
     public function envelope(): Envelope
@@ -36,6 +38,7 @@ class CustomerGoogleLoginOtpMail extends Mailable
             with: [
                 'client' => $this->client,
                 'otp' => $this->otp,
+                'embedLogo' => $this->embedLogo,
             ],
         );
     }

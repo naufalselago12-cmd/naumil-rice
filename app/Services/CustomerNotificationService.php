@@ -90,7 +90,7 @@ class CustomerNotificationService
         }
 
         try {
-            Mail::to($client->email)->send(new CustomerGoogleLoginOtpMail($client, $otp));
+            Mail::to($client->email)->send(new CustomerGoogleLoginOtpMail($client, $otp, true));
 
             Log::info('Google login OTP email sent successfully', [
                 'client_id' => $client->id,
@@ -99,12 +99,29 @@ class CustomerNotificationService
 
             return true;
         } catch (\Throwable $e) {
-            Log::error('Failed to send Google login OTP email', [
+            Log::warning('Primary Google login OTP email with inline logo failed, retrying with URL logo', [
                 'client_id' => $client->id,
                 'email' => $client->email,
                 'error' => $e->getMessage(),
             ]);
-            return false;
+
+            try {
+                Mail::to($client->email)->send(new CustomerGoogleLoginOtpMail($client, $otp, false));
+
+                Log::info('Google login OTP email sent successfully (URL logo fallback)', [
+                    'client_id' => $client->id,
+                    'email' => $client->email,
+                ]);
+
+                return true;
+            } catch (\Throwable $retryEx) {
+                Log::error('Failed to send Google login OTP email', [
+                    'client_id' => $client->id,
+                    'email' => $client->email,
+                    'error' => $retryEx->getMessage(),
+                ]);
+                return false;
+            }
         }
     }
 

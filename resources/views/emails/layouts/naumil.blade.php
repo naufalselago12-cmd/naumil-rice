@@ -4,7 +4,8 @@
       $logoFile = public_path('images' . DIRECTORY_SEPARATOR . 'logo-round.png');
   }
   $logoSrc = asset('images/' . basename($logoFile));
-  if (isset($message) && is_file($logoFile)) {
+  $shouldEmbedLogo = $embedLogo ?? true;
+  if ($shouldEmbedLogo && isset($message) && is_file($logoFile)) {
       try {
           $logoBytes = @file_get_contents($logoFile);
           if ($logoBytes !== false && $logoBytes !== '') {
