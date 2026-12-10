@@ -1,183 +1,96 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kode OTP Verifikasi Pembatalan Pesanan</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      background-color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      color: #1e293b;
-      line-height: 1.6;
-    }
-    .wrapper {
-      width: 100%;
-      background-color: #f8fafc;
-      padding: 30px 10px;
-    }
-    .container {
-      max-width: 560px;
-      margin: 0 auto;
-      background-color: #ffffff;
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.06);
-      border: 1px solid #e2e8f0;
-    }
-    .header {
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-      padding: 28px 25px;
-      text-align: center;
-      color: #ffffff;
-    }
-    .brand-title {
-      font-size: 22px;
-      font-weight: 800;
-      margin: 0;
-      color: #ffffff;
-    }
-    .brand-subtitle {
-      font-size: 12px;
-      color: #94a3b8;
-      margin: 4px 0 0 0;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-    .content {
-      padding: 30px 25px;
-    }
-    .alert-banner {
-      background-color: #fef3c7;
-      border: 1px solid #fde68a;
-      border-radius: 10px;
-      padding: 14px 16px;
-      color: #92400e;
-      font-size: 13.5px;
-      margin-bottom: 22px;
-    }
-    .otp-card {
-      background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
-      border: 2px dashed #cbd5e1;
-      border-radius: 12px;
-      padding: 20px;
-      text-align: center;
-      margin: 22px 0;
-    }
-    .otp-code {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 38px;
-      font-weight: 800;
-      letter-spacing: 8px;
-      color: #0f172a;
-      margin: 10px 0;
-    }
-    .order-box {
-      background-color: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 16px;
-      margin: 20px 0;
-      font-size: 13.5px;
-    }
-    .order-row {
-      display: flex;
-      justify-content: space-between;
-      padding: 4px 0;
-      border-bottom: 1px solid #f1f5f9;
-    }
-    .order-row:last-child {
-      border-bottom: none;
-    }
-    .footer {
-      background-color: #f8fafc;
-      padding: 20px 25px;
-      text-align: center;
-      font-size: 12px;
-      color: #64748b;
-      border-top: 1px solid #e2e8f0;
-    }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="container">
-      <div class="header">
-        <h1 class="brand-title">🍚 Naumil Rice</h1>
-        <p class="brand-subtitle">{{ $order->store->name ?? 'Store System' }}</p>
-      </div>
+@extends('emails.layouts.naumil')
 
-      <div class="content">
-        <h2 style="font-size: 19px; font-weight: 700; color: #0f172a; margin-top: 0;">
-          Verifikasi Pembatalan & Pengembalian Dana
-        </h2>
-        <p style="font-size: 14px; color: #475569;">
-          Halo <strong>{{ $order->client->name ?? 'Pelanggan' }}</strong>,<br>
-          Kami menerima permohonan pembatalan untuk pesanan <strong>#{{ $order->order_number }}</strong>. Masukkan kode OTP di bawah ini pada halaman verifikasi pembatalan:
-        </p>
+@section('title', 'Kode OTP Pembatalan Pesanan - Naumil Store')
+@section('preheader', 'Kode OTP verifikasi pembatalan & pengembalian dana untuk pesanan #' . $order->order_number)
+@section('header_subtitle', strtoupper($order->store->name ?? 'KULINER NUSANTARA & OPEN PO'))
 
-        <div class="otp-card">
-          <small style="color: #64748b; font-weight: 600; text-transform: uppercase; font-size: 11px;">Kode OTP Verifikasi Anda</small>
-          <div class="otp-code">{{ $otp }}</div>
-          <small style="color: #dc2626; font-size: 12px; font-weight: 600;">
-            ⏳ Berlaku selama 10 menit. Jangan berikan kode ini kepada siapapun.
-          </small>
+@section('badge')
+  <span style="display: inline-block; padding: 5px 12px; border-radius: 999px; background-color: #fff1f2; border: 1px solid #fecdd3; color: #be123c; font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">
+    VERIFIKASI PEMBATALAN PESANAN
+  </span>
+@endsection
+
+@section('content')
+  <h2 style="margin: 0 0 10px 0; font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.3;">
+    Verifikasi Pembatalan &amp; Pengembalian Dana
+  </h2>
+
+  <p style="margin: 0 0 16px 0; font-size: 14px; color: #475569; line-height: 1.65;">
+    Halo <strong style="color: #0f172a;">{{ $order->client->name ?? 'Pelanggan' }}</strong>,<br>
+    Kami menerima permohonan pembatalan untuk pesanan <strong style="color: #be123c;">#{{ $order->order_number }}</strong>. Masukkan kode OTP 6 digit di bawah ini pada halaman verifikasi pembatalan:
+  </p>
+
+  <!-- OTP Highlight Card -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0;">
+    <tr>
+      <td align="center" style="background-color: #fff1f2; background-image: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%); border: 2px dashed #fda4af; border-radius: 14px; padding: 22px 18px; text-align: center;">
+        <div style="font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #9f1239; margin-bottom: 8px;">
+          Kode OTP Verifikasi Anda
         </div>
-
-        <div class="alert-banner">
-          <strong>💡 Informasi Penting Pengembalian Dana (H+1):</strong><br>
-          Pengembalian dana untuk transaksi Midtrans / pembayaran online akan diproses pada <strong>H+1 hari kerja</strong> ke rekening bank yang Anda cantumkan di bawah ini. Notifikasi status transfer refund akan dikirimkan ke email ini.
+        <div class="otp-code-text" style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 800; letter-spacing: 10px; color: #881337; margin: 6px 0 10px 0; line-height: 1.1;">
+          {{ $otp }}
         </div>
-
-        <div class="order-box">
-          <strong style="color: #0f172a; display: block; margin-bottom: 8px;">📋 Rincian Pesanan & Rekening Refund:</strong>
-          <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-            <tr>
-              <td style="padding: 4px 0; color: #64748b;">Nomor Pesanan:</td>
-              <td style="padding: 4px 0; font-weight: 700; text-align: right; color: #0f172a;">{{ $order->order_number }}</td>
-            </tr>
-            <tr>
-              <td style="padding: 4px 0; color: #64748b;">Total Pembayaran:</td>
-              <td style="padding: 4px 0; font-weight: 700; text-align: right; color: #16a34a;">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
-            </tr>
-            <tr>
-              <td style="padding: 4px 0; color: #64748b;">Metode Bayar:</td>
-              <td style="padding: 4px 0; text-align: right; color: #0f172a;">{{ $order->payment_method }}</td>
-            </tr>
-            @if(!empty($bankDetails['bank_name']))
-            <tr>
-              <td style="padding: 4px 0; color: #64748b;">Bank Tujuan:</td>
-              <td style="padding: 4px 0; font-weight: 600; text-align: right; color: #0f172a;">{{ $bankDetails['bank_name'] }}</td>
-            </tr>
-            @endif
-            @if(!empty($bankDetails['account_number']))
-            <tr>
-              <td style="padding: 4px 0; color: #64748b;">Nomor Rekening:</td>
-              <td style="padding: 4px 0; font-weight: 700; font-family: monospace; text-align: right; color: #0f172a;">{{ $bankDetails['account_number'] }}</td>
-            </tr>
-            @endif
-            @if(!empty($bankDetails['account_name']))
-            <tr>
-              <td style="padding: 4px 0; color: #64748b;">Nama Pemilik Rekening:</td>
-              <td style="padding: 4px 0; font-weight: 600; text-align: right; color: #0f172a;">{{ $bankDetails['account_name'] }}</td>
-            </tr>
-            @endif
-          </table>
+        <div style="font-size: 12px; font-weight: 600; color: #be123c;">
+          Berlaku selama 10 menit &bull; Jangan berikan kode ini kepada siapa pun.
         </div>
+      </td>
+    </tr>
+  </table>
 
-        <p style="font-size: 13px; color: #64748b;">
-          Jika Anda tidak merasa melakukan pembatalan pesanan ini, abaikan email ini atau segera hubungi admin Naumil Rice.
-        </p>
-      </div>
+  <!-- Refund Notice -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 18px 0;">
+    <tr>
+      <td style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 10px; padding: 14px 16px; font-size: 13px; color: #78350f; line-height: 1.55;">
+        <strong style="color: #92400e;">Informasi Penting Pengembalian Dana (H+1):</strong><br>
+        Pengembalian dana untuk transaksi Midtrans / pembayaran online akan diproses pada <strong>H+1 hari kerja</strong> ke rekening bank yang Anda cantumkan di bawah ini. Notifikasi status transfer refund akan dikirimkan ke email ini.
+      </td>
+    </tr>
+  </table>
 
-      <div class="footer">
-        &copy; {{ date('Y') }} Naumil Rice. Seluruh hak cipta dilindungi undang-undang.<br>
-        Email otomatis sistem &bull; Mohon tidak membalas email ini secara langsung.
-      </div>
-    </div>
-  </div>
-</body>
-</html>
+  <!-- Order & Refund Details -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin: 18px 0;">
+    <tr>
+      <td style="padding: 16px 18px;">
+        <div style="font-size: 11.5px; font-weight: 800; color: #9f1239; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;">
+          Rincian Pesanan &amp; Rekening Refund
+        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 13px;">
+          <tr>
+            <td style="padding: 6px 0; color: #64748b; border-bottom: 1px dashed #e2e8f0;">Nomor Pesanan</td>
+            <td style="padding: 6px 0; font-weight: 700; text-align: right; color: #be123c; font-family: 'Courier New', monospace; border-bottom: 1px dashed #e2e8f0;">{{ $order->order_number }}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 0; color: #64748b; border-bottom: 1px dashed #e2e8f0;">Total Pembayaran</td>
+            <td style="padding: 6px 0; font-weight: 800; text-align: right; color: #059669; font-family: 'Courier New', monospace; border-bottom: 1px dashed #e2e8f0;">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 0; color: #64748b; border-bottom: 1px dashed #e2e8f0;">Metode Bayar</td>
+            <td style="padding: 6px 0; font-weight: 600; text-align: right; color: #0f172a; border-bottom: 1px dashed #e2e8f0;">{{ $order->payment_method }}</td>
+          </tr>
+          @if(!empty($bankDetails['bank_name']))
+          <tr>
+            <td style="padding: 6px 0; color: #64748b; border-bottom: 1px dashed #e2e8f0;">Bank Tujuan</td>
+            <td style="padding: 6px 0; font-weight: 600; text-align: right; color: #0f172a; border-bottom: 1px dashed #e2e8f0;">{{ $bankDetails['bank_name'] }}</td>
+          </tr>
+          @endif
+          @if(!empty($bankDetails['account_number']))
+          <tr>
+            <td style="padding: 6px 0; color: #64748b; border-bottom: 1px dashed #e2e8f0;">Nomor Rekening</td>
+            <td style="padding: 6px 0; font-weight: 700; font-family: 'Courier New', monospace; text-align: right; color: #0f172a; border-bottom: 1px dashed #e2e8f0;">{{ $bankDetails['account_number'] }}</td>
+          </tr>
+          @endif
+          @if(!empty($bankDetails['account_name']))
+          <tr>
+            <td style="padding: 6px 0; color: #64748b;">Nama Pemilik Rekening</td>
+            <td style="padding: 6px 0; font-weight: 600; text-align: right; color: #0f172a;">{{ $bankDetails['account_name'] }}</td>
+          </tr>
+          @endif
+        </table>
+      </td>
+    </tr>
+  </table>
 
+  <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.55;">
+    Jika Anda tidak merasa melakukan pembatalan pesanan ini, abaikan email ini atau segera hubungi admin Naumil Store.
+  </p>
+@endsection

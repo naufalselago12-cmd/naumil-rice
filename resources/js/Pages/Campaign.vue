@@ -426,20 +426,21 @@
         </div>
       </div>
 
-      <!-- ================= FLOATING CART BAR ================= -->
-      <div v-if="cart.length > 0 && !isExpired" class="floating-cart-bar">
-        <div class="container d-flex justify-content-between align-items-center">
+      <!-- ================= FLOATING CART BAR (Desktop only, compact) ================= -->
+      <div v-if="cart.length > 0 && !isExpired" class="floating-cart-bar" role="region" aria-label="Ringkasan Pesanan">
+        <div class="floating-cart-inner">
           <div class="cart-bar-info">
             <div class="cart-pill">
               <i class="fa-solid fa-bag-shopping"></i> {{ totalCartQty }} Menu
             </div>
             <div class="cart-bar-total">
-              <small class="d-block text-white-50">Estimasi Total:</small>
-              <span class="fw-bold fs-5 text-white">Rp {{ formatNumber(cartSubtotal) }}</span>
+              <small class="d-block" style="color: rgba(255,255,255,0.72); font-size: 0.7rem;">Estimasi Total</small>
+              <span class="fw-bold text-white font-mono" style="font-size: 0.9rem;">Rp {{ formatNumber(cartSubtotal) }}</span>
             </div>
           </div>
-          <button class="btn-checkout" @click="showCheckoutModal = true">
-            Lanjut ke Pembayaran <i class="fa-solid fa-arrow-right ms-1"></i>
+          <button type="button" class="btn-checkout" @click="showCheckoutModal = true">
+            <span>Checkout</span>
+            <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -1050,6 +1051,10 @@ const switchToAccountForDelivery = () => {
 
 const startGoogleLoginForDelivery = () => {
   backupCampaignCartForGoogleLogin()
+  try {
+    localStorage.removeItem('naumil_customer_session')
+    localStorage.removeItem('naumil_user')
+  } catch (e) {}
   const returnTo = `/campaign/${props.token}?open_checkout=1&fulfillment=delivery`
   const storeParam = store.value?.id ? `&store_id=${store.value.id}` : ''
   window.location.href = `/auth/google?return_to=${encodeURIComponent(returnTo)}${storeParam}`
@@ -1082,6 +1087,7 @@ const applyLoyaltyUser = (user) => {
   loadSavedAddressesForClient(user)
   localStorage.setItem('naumil_customer_session', JSON.stringify(user))
   localStorage.setItem('naumil_user', JSON.stringify(user))
+  window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: user }))
 }
 
 const submitLoyaltyRegister = async () => {
@@ -1179,6 +1185,7 @@ const clearReturningUser = async () => {
   clientForm.value.address = ''
   localStorage.removeItem('naumil_customer_session')
   localStorage.removeItem('naumil_user')
+  window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: null }))
 
   try {
     await axios.post('/api/v1/customer/logout')
@@ -2132,47 +2139,64 @@ onUnmounted(() => {
   text-align: center;
 }
 
-/* Floating Cart Bar */
+/* Floating Cart Bar — Compact on Desktop, Hidden on Mobile */
 .floating-cart-bar {
   position: fixed;
-  bottom: 20px;
-  left: 20px;
-  right: 20px;
-  max-width: 680px;
-  margin: 0 auto;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(500px, calc(100% - 32px));
   background: var(--dark);
   color: white;
   border-radius: var(--radius-full);
-  padding: 10px 18px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+  padding: 0.55rem 0.65rem 0.55rem 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
   z-index: 90;
-  animation: slideUp 0.3s ease;
+  animation: slideUp 0.25s ease;
+}
+
+.floating-cart-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 .cart-bar-info {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 0.7rem;
 }
 
 .cart-pill {
   background: var(--primary);
   color: white;
-  padding: 6px 14px;
+  padding: 5px 11px;
   border-radius: var(--radius-full);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 .btn-checkout {
   background: var(--primary);
   color: white;
   border: none;
-  padding: 10px 20px;
+  padding: 0.48rem 1rem;
+  min-block-size: 36px;
   border-radius: var(--radius-full);
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   box-shadow: var(--shadow-glow);
+}
+
+@media (max-width: 768px) {
+  .floating-cart-bar {
+    display: none !important;
+  }
 }
 
 /* Checkout Modal */

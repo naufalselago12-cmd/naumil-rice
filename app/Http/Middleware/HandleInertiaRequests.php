@@ -39,8 +39,27 @@ class HandleInertiaRequests extends Middleware
         $webUser = \Illuminate\Support\Facades\Auth::guard('web')->user();
         $authUser = $superadminUser ?? $webUser;
 
+        $sessionCustomer = null;
+        $customerClientId = $request->session()->get('customer_client_id');
+        if ($customerClientId) {
+            $client = \App\Models\Client::find($customerClientId);
+            if ($client && $client->is_active) {
+                $sessionCustomer = [
+                    'id' => $client->id,
+                    'name' => $client->name,
+                    'email' => $client->email,
+                    'whatsapp' => $client->whatsapp,
+                    'avatar' => $client->avatar,
+                    'loyalty_points' => (int) ($client->loyalty_points ?? 0),
+                    'is_loyalty_member' => (bool) $client->is_loyalty_member,
+                    'is_active' => (bool) $client->is_active,
+                ];
+            }
+        }
+
         return [
             ...parent::share($request),
+            'customer' => $sessionCustomer,
             'auth' => [
                 'user' => $authUser ? [
                     'id' => $authUser->id,

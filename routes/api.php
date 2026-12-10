@@ -55,33 +55,46 @@ Route::prefix('v1')->group(function () {
     Route::match(['get', 'post'], '/payment/mayar/callback/{store_slug?}', [\App\Http\Controllers\Api\MayarWebhookController::class, 'handle']);
     Route::match(['get', 'post'], '/mayar/webhook/{store_slug?}', [\App\Http\Controllers\Api\MayarWebhookController::class, 'handle']);
 
-    // 6. Customer Authentication & Loyalty Program
-    Route::post('/customer/register-loyalty', [\App\Http\Controllers\CustomerAuthController::class, 'registerLoyalty']);
-    Route::post('/customer/login', [\App\Http\Controllers\CustomerAuthController::class, 'loginLoyalty']);
-    Route::post('/customer/login-loyalty', [\App\Http\Controllers\CustomerAuthController::class, 'loginLoyalty']);
-    Route::post('/customer/resend-activation', [\App\Http\Controllers\CustomerAuthController::class, 'resendActivation']);
-    Route::post('/customer/forgot-password/send-otp', [\App\Http\Controllers\CustomerAuthController::class, 'sendPasswordResetOtp'])->middleware('throttle:10,1');
-    Route::post('/customer/forgot-password/verify-otp', [\App\Http\Controllers\CustomerAuthController::class, 'verifyPasswordResetOtp'])->middleware('throttle:20,1');
-    Route::post('/customer/forgot-password/reset', [\App\Http\Controllers\CustomerAuthController::class, 'resetPasswordWithOtp'])->middleware('throttle:10,1');
-    Route::post('/customer/update-stores', [\App\Http\Controllers\CustomerAuthController::class, 'updateStoreAffiliations']);
-    Route::post('/customer/update-profile', [\App\Http\Controllers\CustomerAuthController::class, 'updateProfile']);
-    Route::get('/customer/profile-data', [\App\Http\Controllers\CustomerAuthController::class, 'getProfileData']);
-    Route::post('/customer/claim-point', [\App\Http\Controllers\CustomerAuthController::class, 'claimPointApi']);
-    Route::post('/customer/lookup-by-email', [\App\Http\Controllers\CustomerAuthController::class, 'lookupByEmail']);
-    Route::get('/customer/current-session', [\App\Http\Controllers\CustomerAuthController::class, 'currentSession']);
-    Route::post('/customer/logout', [\App\Http\Controllers\CustomerAuthController::class, 'logout']);
+    // 6. Customer Authentication, Loyalty Program, Notifications & Address Book
+    // Share Laravel web session cookies with Inertia pages so login/OTP/Google auth stays in sync
+    Route::middleware([
+        \Illuminate\Cookie\Middleware\EncryptCookies::class,
+        \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+        \Illuminate\Session\Middleware\StartSession::class,
+    ])->group(function () {
+        Route::post('/customer/register-loyalty', [\App\Http\Controllers\CustomerAuthController::class, 'registerLoyalty']);
+        Route::post('/customer/login', [\App\Http\Controllers\CustomerAuthController::class, 'loginLoyalty']);
+        Route::post('/customer/login-loyalty', [\App\Http\Controllers\CustomerAuthController::class, 'loginLoyalty']);
+        Route::post('/customer/resend-activation', [\App\Http\Controllers\CustomerAuthController::class, 'resendActivation']);
+        Route::post('/customer/forgot-password/send-otp', [\App\Http\Controllers\CustomerAuthController::class, 'sendPasswordResetOtp'])->middleware('throttle:10,1');
+        Route::post('/customer/forgot-password/verify-otp', [\App\Http\Controllers\CustomerAuthController::class, 'verifyPasswordResetOtp'])->middleware('throttle:20,1');
+        Route::post('/customer/forgot-password/reset', [\App\Http\Controllers\CustomerAuthController::class, 'resetPasswordWithOtp'])->middleware('throttle:10,1');
 
-    // 6a. Customer Realtime Notifications (KiriminAja Shipping & Order Push/Feed)
-    Route::get('/customer/notifications', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'feed']);
-    Route::post('/customer/notifications/read-all', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'markAllRead']);
-    Route::post('/customer/notifications/{notification}/read', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'markRead'])->whereNumber('notification');
+        // Google OAuth Mandatory OTP Verification
+        Route::post('/customer/google-otp/verify', [\App\Http\Controllers\GoogleAuthController::class, 'verifyOtp'])->middleware('throttle:20,1');
+        Route::post('/customer/google-otp/resend', [\App\Http\Controllers\GoogleAuthController::class, 'resendOtp'])->middleware('throttle:10,1');
+        Route::post('/customer/google-otp/cancel', [\App\Http\Controllers\GoogleAuthController::class, 'cancelOtp']);
 
-    // 6b. Customer Address Book (Pelanggan Setia Multi-Alamat)
-    Route::get('/customer/addresses', [\App\Http\Controllers\Api\ClientAddressController::class, 'index']);
-    Route::post('/customer/addresses', [\App\Http\Controllers\Api\ClientAddressController::class, 'store']);
-    Route::put('/customer/addresses/{address}', [\App\Http\Controllers\Api\ClientAddressController::class, 'update']);
-    Route::post('/customer/addresses/{address}/default', [\App\Http\Controllers\Api\ClientAddressController::class, 'setDefault']);
-    Route::delete('/customer/addresses/{address}', [\App\Http\Controllers\Api\ClientAddressController::class, 'destroy']);
+        Route::post('/customer/update-stores', [\App\Http\Controllers\CustomerAuthController::class, 'updateStoreAffiliations']);
+        Route::post('/customer/update-profile', [\App\Http\Controllers\CustomerAuthController::class, 'updateProfile']);
+        Route::get('/customer/profile-data', [\App\Http\Controllers\CustomerAuthController::class, 'getProfileData']);
+        Route::post('/customer/claim-point', [\App\Http\Controllers\CustomerAuthController::class, 'claimPointApi']);
+        Route::post('/customer/lookup-by-email', [\App\Http\Controllers\CustomerAuthController::class, 'lookupByEmail']);
+        Route::get('/customer/current-session', [\App\Http\Controllers\CustomerAuthController::class, 'currentSession']);
+        Route::post('/customer/logout', [\App\Http\Controllers\CustomerAuthController::class, 'logout']);
+
+        // 6a. Customer Realtime Notifications (KiriminAja Shipping & Order Push/Feed)
+        Route::get('/customer/notifications', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'feed']);
+        Route::post('/customer/notifications/read-all', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'markAllRead']);
+        Route::post('/customer/notifications/{notification}/read', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'markRead'])->whereNumber('notification');
+
+        // 6b. Customer Address Book (Pelanggan Setia Multi-Alamat)
+        Route::get('/customer/addresses', [\App\Http\Controllers\Api\ClientAddressController::class, 'index']);
+        Route::post('/customer/addresses', [\App\Http\Controllers\Api\ClientAddressController::class, 'store']);
+        Route::put('/customer/addresses/{address}', [\App\Http\Controllers\Api\ClientAddressController::class, 'update']);
+        Route::post('/customer/addresses/{address}/default', [\App\Http\Controllers\Api\ClientAddressController::class, 'setDefault']);
+        Route::delete('/customer/addresses/{address}', [\App\Http\Controllers\Api\ClientAddressController::class, 'destroy']);
+    });
 
     // 6c. KiriminAja Shipping, Coverage Area, OpenStreetMap Geotag & Webhook
     Route::prefix('shipping')->group(function () {

@@ -33,6 +33,10 @@ const emit = defineEmits(['before-redirect'])
 
 const handleClick = () => {
   emit('before-redirect')
+  try {
+    localStorage.removeItem('naumil_customer_session')
+    localStorage.removeItem('naumil_user')
+  } catch (e) {}
   const params = new URLSearchParams()
   if (props.returnTo) {
     params.set('return_to', props.returnTo)

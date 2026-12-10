@@ -111,14 +111,7 @@
             </div>
           </template>
 
-          <!-- Guest State: Button to Visit Loyalty Portal -->
-          <template v-else>
-            <Link href="/customer/profile" class="btn-loyalty-cta" title="Daftar atau Masuk Pelanggan Setia">
-              <i class="fa-solid fa-crown text-warning"></i>
-              <span class="d-none-mobile">Masuk / Daftar Pelanggan</span>
-              <span class="d-inline-mobile">Masuk</span>
-            </Link>
-          </template>
+          <!-- Guest State: Tombol Masuk/Daftar Pelanggan dihilangkan; link Pelanggan Setia tersedia di navigasi & footer -->
 
           <!-- Elegant Cart Button with Logo & Badge in Top Right -->
           <div class="nav-cart-wrapper">
@@ -223,6 +216,7 @@
             <li><Link href="/">Daftar Open PO Aktif</Link></li>
             <li><Link href="/stores">Daftar Cabang & Dapur</Link></li>
             <li><Link href="/trace">Lacak Status Pesanan (Live)</Link></li>
+            <li><Link href="/customer/profile">Portal Pelanggan Setia</Link></li>
           </ul>
         </div>
 
@@ -243,14 +237,15 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { Link, usePage, router } from '@inertiajs/vue3'
 import axios from 'axios'
 
 const page = usePage()
 
-const customerLoggedIn = ref(false)
-const customerData = ref(null)
+const initialCustomer = page.props?.customer || null
+const customerLoggedIn = ref(Boolean(initialCustomer && initialCustomer.id))
+const customerData = ref(initialCustomer)
 
 const isActive = (path) => {
   if (path === '/') {
@@ -259,33 +254,59 @@ const isActive = (path) => {
   return page.url.startsWith(path)
 }
 
-const syncCustomerSession = async () => {
-  // 1. Check local storage
-  const cached = localStorage.getItem('naumil_customer_session')
-  if (cached) {
+const applyNavbarCustomer = (client) => {
+  if (client && client.id) {
+    customerData.value = client
+    customerLoggedIn.value = true
     try {
-      const user = JSON.parse(cached)
-      if (user && user.name) {
-        customerData.value = user
-        customerLoggedIn.value = true
-      }
+      localStorage.setItem('naumil_customer_session', JSON.stringify(client))
+    } catch (e) {}
+    initCustomerOneSignal(client)
+    fetchCustomerNotifications(true)
+  } else {
+    customerLoggedIn.value = false
+    customerData.value = null
+    customerNotifications.value = []
+    customerUnreadCount.value = 0
+    try {
+      localStorage.removeItem('naumil_customer_session')
+      localStorage.removeItem('naumil_user')
     } catch (e) {}
   }
+}
 
-  // 2. Fetch server session
+watch(
+  () => page.props?.customer,
+  (nextCustomer) => {
+    if (nextCustomer && nextCustomer.id) {
+      applyNavbarCustomer(nextCustomer)
+    }
+  }
+)
+
+const syncCustomerSession = async () => {
+  // 1. Jika Inertia sudah mengirim sesi pelanggan terverifikasi dari server
+  if (page.props?.customer?.id) {
+    applyNavbarCustomer(page.props.customer)
+  }
+
+  // 2. Sinkronisasi dengan sesi server (memastikan poin & status verifikasi selalu aktual)
   try {
     const res = await axios.get('/api/v1/customer/current-session')
     if (res.data?.authenticated && res.data?.client) {
-      customerData.value = res.data.client
-      customerLoggedIn.value = true
-      localStorage.setItem('naumil_customer_session', JSON.stringify(res.data.client))
-      initCustomerOneSignal(res.data.client)
-      fetchCustomerNotifications(true)
-    } else if (!cached) {
-      customerLoggedIn.value = false
-      customerData.value = null
+      applyNavbarCustomer(res.data.client)
+    } else if (!page.props?.customer?.id) {
+      applyNavbarCustomer(null)
     }
   } catch (e) {}
+}
+
+const handleCustomerUpdatedEvent = (e) => {
+  if (e?.detail && e.detail.id) {
+    applyNavbarCustomer(e.detail)
+  } else {
+    applyNavbarCustomer(null)
+  }
 }
 
 const handleCustomerLogout = async () => {
@@ -584,6 +605,7 @@ onMounted(() => {
     }
   })
 
+  window.addEventListener('naumil-customer-updated', handleCustomerUpdatedEvent)
   window.addEventListener('naumil-shipping-alert-refresh', checkActiveDeliveryOrderAlert)
 })
 
@@ -597,6 +619,7 @@ onUnmounted(() => {
     customerNotifTimer = null
   }
   document.removeEventListener('click', handleOutsideNotifClick)
+  window.removeEventListener('naumil-customer-updated', handleCustomerUpdatedEvent)
   window.removeEventListener('naumil-shipping-alert-refresh', checkActiveDeliveryOrderAlert)
 })
 </script>

@@ -23,99 +23,119 @@
         <!-- ======================================================== -->
         <div v-if="isLoggedIn && customer" class="profile-dashboard">
           
-          <!-- VIP Membership Card Header -->
-          <div class="membership-vip-card mb-4 shadow">
-            <div class="vip-pattern-overlay"></div>
+          <!-- VIP Membership Card Header (Clean, Professional, Zero Duplication) -->
+          <section class="membership-vip-card mb-4" aria-label="Profil Pelanggan Setia">
+            <div class="vip-pattern-overlay" aria-hidden="true"></div>
             <div class="vip-card-content">
-              <div class="row align-items-center g-3">
-                <div class="col-md-7">
-                  <div class="d-flex align-items-center gap-2 mb-2">
-                    <span class="badge-vip">
-                      <i class="fa-solid fa-crown text-warning me-1"></i> PELANGGAN SETIA
-                    </span>
-                    <span class="badge-verified">
-                      <i class="fa-solid fa-circle-check text-success me-1"></i> Terverifikasi
-                    </span>
+              <div class="vip-hero-layout">
+                <div class="vip-identity">
+                  <div class="vip-avatar" aria-hidden="true">
+                    <img
+                      v-if="customer.avatar"
+                      :src="customer.avatar"
+                      :alt="customer.name"
+                      class="vip-avatar-img"
+                      referrerpolicy="no-referrer"
+                    />
+                    <span v-else class="vip-avatar-initial">{{ customerInitial }}</span>
                   </div>
-                  <h2 class="vip-name mb-1">{{ customer.name }}</h2>
-                  <div class="vip-meta d-flex flex-wrap gap-3 small text-white-50">
-                    <span><i class="fa-solid fa-envelope me-1"></i> {{ customer.email }}</span>
-                    <span><i class="fa-solid fa-phone me-1"></i> {{ customer.whatsapp }}</span>
-                    <span v-if="customer.occupation"><i class="fa-solid fa-briefcase me-1"></i> {{ customer.occupation }}</span>
-                  </div>
-                </div>
 
-                <div class="col-md-5 text-md-end">
-                  <div class="points-display-box d-inline-block text-center p-3 rounded-4 shadow-sm">
-                    <span class="points-label d-block text-warning-subtle small fw-bold mb-1">
-                      <i class="fa-solid fa-coins text-warning me-1"></i> SALDO CREDIT POINT
-                    </span>
-                    <div class="points-value text-white fw-bold font-mono fs-1">
-                      {{ formatNumber(customer.loyalty_points || 0) }}
-                      <span class="fs-6 fw-normal text-warning">Pts</span>
+                  <div class="vip-identity-body">
+                    <div class="vip-badge-row">
+                      <span class="badge-vip">
+                        <i class="fa-solid fa-crown" aria-hidden="true"></i>
+                        <span>PELANGGAN SETIA</span>
+                      </span>
+                      <span class="badge-verified">
+                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                        <span>Terverifikasi</span>
+                      </span>
                     </div>
-                    <small class="text-white-50 d-block mt-1">Dapat digunakan saat checkout promo</small>
+
+                    <h1 class="vip-name">{{ customer.name }}</h1>
+
+                    <div class="vip-meta-list">
+                      <span v-if="customer.email" class="vip-meta-item">
+                        <i class="fa-solid fa-envelope" aria-hidden="true"></i>
+                        <span>{{ customer.email }}</span>
+                      </span>
+                      <span v-if="customer.whatsapp && customer.whatsapp.trim()" class="vip-meta-item font-mono">
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                        <span>{{ customer.whatsapp }}</span>
+                      </span>
+                      <button
+                        v-else
+                        type="button"
+                        class="vip-meta-action"
+                        @click="activeTab = 'profile'"
+                      >
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                        <span>Lengkapi No. WhatsApp</span>
+                      </button>
+                      <span v-if="customer.occupation && customer.occupation.trim()" class="vip-meta-item">
+                        <i class="fa-solid fa-briefcase" aria-hidden="true"></i>
+                        <span>{{ customer.occupation }}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <!-- Quick action links -->
-              <div class="d-flex flex-wrap gap-2 mt-4 pt-3 border-top border-white-10">
-                <Link href="/" class="btn btn-warning btn-sm fw-bold">
-                  <i class="fa-solid fa-utensils me-1"></i> Pesan Menu Sekarang
-                </Link>
-                <button type="button" class="btn btn-outline-light btn-sm" @click="activeTab = 'profile'">
-                  <i class="fa-solid fa-user-pen me-1"></i> Edit Data Diri
-                </button>
-                <button type="button" class="btn btn-outline-light btn-sm" @click="activeTab = 'stores'">
-                  <i class="fa-solid fa-store me-1"></i> Kelola Toko Langganan ({{ customer.stores?.length || 0 }})
-                </button>
-                <button type="button" class="btn btn-outline-danger btn-sm ms-auto" @click="handleLogout">
-                  <i class="fa-solid fa-right-from-bracket me-1"></i> Keluar
-                </button>
+                <div class="vip-actions-group">
+                  <Link href="/" class="vip-btn-primary">
+                    <i class="fa-solid fa-utensils" aria-hidden="true"></i>
+                    <span>Pesan Menu Sekarang</span>
+                  </Link>
+                  <button type="button" class="vip-btn-ghost" @click="activeTab = 'profile'">
+                    <i class="fa-solid fa-user-pen" aria-hidden="true"></i>
+                    <span>Edit Profil</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          </section>
 
-          <!-- Quick Stats Row -->
-          <div class="row g-3 mb-4">
-            <div class="col-6 col-md-3">
-              <div class="stat-card p-3 rounded-4 bg-white shadow-sm border text-center h-100">
-                <div class="stat-icon text-warning mb-1">
-                  <i class="fa-solid fa-coins fa-2x"></i>
-                </div>
-                <div class="stat-value fw-bold fs-4 font-mono text-dark">{{ customer.loyalty_points || 0 }}</div>
-                <div class="stat-label small text-muted">Saldo Poin Aktif</div>
+          <!-- Quick Stats Row (Responsive Horizontal 4-Column KPI Grid on Desktop, 2x2 on Mobile) -->
+          <section class="stats-kpi-grid mb-4" aria-label="Ringkasan Akun Pelanggan Setia">
+            <div class="kpi-stat-card">
+              <div class="kpi-icon-box kpi-icon-amber" aria-hidden="true">
+                <i class="fa-solid fa-coins"></i>
+              </div>
+              <div class="kpi-body">
+                <div class="kpi-value font-mono">{{ formatNumber(customer.loyalty_points || 0) }} <span class="kpi-unit">Pts</span></div>
+                <div class="kpi-label">Saldo Poin Aktif</div>
               </div>
             </div>
-            <div class="col-6 col-md-3">
-              <div class="stat-card p-3 rounded-4 bg-white shadow-sm border text-center h-100">
-                <div class="stat-icon text-primary mb-1">
-                  <i class="fa-solid fa-bag-shopping fa-2x"></i>
-                </div>
-                <div class="stat-value fw-bold fs-4 font-mono text-dark">{{ customer.orders?.length || 0 }}</div>
-                <div class="stat-label small text-muted">Total Transaksi</div>
+
+            <div class="kpi-stat-card">
+              <div class="kpi-icon-box kpi-icon-rose" aria-hidden="true">
+                <i class="fa-solid fa-bag-shopping"></i>
+              </div>
+              <div class="kpi-body">
+                <div class="kpi-value font-mono">{{ formatNumber(customer.orders?.length || 0) }}</div>
+                <div class="kpi-label">Total Transaksi</div>
               </div>
             </div>
-            <div class="col-6 col-md-3">
-              <div class="stat-card p-3 rounded-4 bg-white shadow-sm border text-center h-100">
-                <div class="stat-icon text-success mb-1">
-                  <i class="fa-solid fa-store fa-2x"></i>
-                </div>
-                <div class="stat-value fw-bold fs-4 font-mono text-dark">{{ customer.stores?.length || 0 }}</div>
-                <div class="stat-label small text-muted">Cabang Langganan</div>
+
+            <div class="kpi-stat-card">
+              <div class="kpi-icon-box kpi-icon-emerald" aria-hidden="true">
+                <i class="fa-solid fa-store"></i>
+              </div>
+              <div class="kpi-body">
+                <div class="kpi-value font-mono">{{ formatNumber(customer.stores?.length || 0) }}</div>
+                <div class="kpi-label">Cabang Langganan</div>
               </div>
             </div>
-            <div class="col-6 col-md-3">
-              <div class="stat-card p-3 rounded-4 bg-white shadow-sm border text-center h-100">
-                <div class="stat-icon text-danger mb-1">
-                  <i class="fa-solid fa-gift fa-2x"></i>
-                </div>
-                <div class="stat-value fw-bold fs-4 font-mono text-dark">{{ totalEarnedPoints }}</div>
-                <div class="stat-label small text-muted">Total Poin Didapat</div>
+
+            <div class="kpi-stat-card">
+              <div class="kpi-icon-box kpi-icon-violet" aria-hidden="true">
+                <i class="fa-solid fa-gift"></i>
+              </div>
+              <div class="kpi-body">
+                <div class="kpi-value font-mono">{{ formatNumber(totalEarnedPoints) }} <span class="kpi-unit">Pts</span></div>
+                <div class="kpi-label">Total Poin Didapat</div>
               </div>
             </div>
-          </div>
+          </section>
 
           <!-- Interactive Tabs -->
           <div class="bg-white rounded-4 shadow-sm border mb-4">
@@ -156,9 +176,6 @@
                   <div>
                     <h5 class="fw-bold mb-1"><i class="fa-solid fa-clock-rotate-left text-warning me-2"></i>Riwayat Transaksi Credit Point</h5>
                     <p class="text-muted small mb-0">Catatan perolehan dan pemakaian poin dari pesanan menu maupun promo eksklusif.</p>
-                  </div>
-                  <div class="badge bg-warning-subtle text-dark border border-warning px-3 py-2 rounded-pill font-mono">
-                    Saldo Saat Ini: <strong>{{ formatNumber(customer.loyalty_points || 0) }} Pts</strong>
                   </div>
                 </div>
 
@@ -474,8 +491,8 @@
                 </div>
 
                 <!-- Daftar Alamat Tersimpan -->
-                <div v-if="customer.addresses && customer.addresses.length > 0" class="row g-3">
-                  <div v-for="addr in customer.addresses" :key="addr.id" class="col-md-6">
+                <div v-if="customer.addresses && customer.addresses.length > 0" class="cp-cards-grid-2">
+                  <div v-for="addr in customer.addresses" :key="addr.id" class="cp-grid-card-wrap">
                     <div class="p-3 rounded-4 border h-100 d-flex flex-column justify-content-between"
                          :class="addr.is_default ? 'border-success bg-success-subtle' : 'bg-white shadow-sm'">
                       <div>
@@ -532,8 +549,8 @@
                   <span>{{ storeUpdateSuccess }}</span>
                 </div>
 
-                <div class="row g-3 mb-4">
-                  <div v-for="st in allStores" :key="st.id" class="col-md-6">
+                <div class="cp-cards-grid-2 mb-4">
+                  <div v-for="st in allStores" :key="st.id" class="cp-grid-card-wrap">
                     <label :class="['store-choice-card p-3 rounded-4 border d-flex gap-3 align-items-start cursor-pointer h-100', selectedStoreIds.includes(st.id) ? 'selected border-primary bg-primary-subtle' : 'bg-light']">
                       <input type="checkbox" :value="st.id" v-model="selectedStoreIds" class="form-check-input mt-1" />
                       <div class="flex-grow-1">
@@ -630,8 +647,8 @@
 
           <!-- Auth Box Card -->
           <div class="auth-card-modern shadow-sm">
-            <!-- Modern Segmented Tabs: Login vs Register (disembunyikan saat mode Lupa Password) -->
-            <div v-if="authTab !== 'forgot'" class="auth-segmented-tabs mb-4">
+            <!-- Modern Segmented Tabs: Login vs Register (disembunyikan saat mode Lupa Password / OTP Google) -->
+            <div v-if="authTab !== 'forgot' && authTab !== 'google_otp'" class="auth-segmented-tabs mb-4">
               <button type="button" 
                       :class="['segmented-tab-btn', authTab === 'login' ? 'active' : '']"
                       @click="authTab = 'login'">
@@ -727,6 +744,113 @@
                   <span>Kirim Ulang Link Aktivasi</span>
                 </button>
               </div>
+            </div>
+
+            <!-- SUB-VIEW 1A: GOOGLE OAUTH MANDATORY OTP VERIFICATION -->
+            <div v-else-if="authTab === 'google_otp'" class="google-otp-flow">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                <button type="button" class="btn-back-login" @click="cancelGoogleOtp" :disabled="googleOtpCancelling">
+                  <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+                  <span>Ganti Akun / Batal</span>
+                </button>
+                <span class="forgot-step-pill">Verifikasi Keamanan</span>
+              </div>
+
+              <div class="text-center mb-3">
+                <div class="forgot-icon-bubble mx-auto mb-2" aria-hidden="true">
+                  <i class="fa-solid fa-shield-halved fa-lg"></i>
+                </div>
+                <h3 id="google-otp-heading" ref="googleOtpHeadingRef" tabindex="-1" class="fw-bold fs-4 mb-1 text-dark forgot-heading-focus">
+                  Verifikasi OTP Akun Google
+                </h3>
+                <p class="text-muted small mb-0">
+                  Autentikasi Google berhasil! Masukkan 6 digit kode OTP yang dikirim ke email Google Anda untuk menyelesaikan proses masuk.
+                </p>
+              </div>
+
+              <!-- Connected Google Account Chip -->
+              <div v-if="googleOtpState" class="forgot-email-chip mb-3">
+                <div class="d-flex align-items-center gap-2" style="min-inline-size: 0;">
+                  <img
+                    v-if="googleOtpState.avatar"
+                    :src="googleOtpState.avatar"
+                    :alt="googleOtpState.name"
+                    class="google-otp-avatar"
+                    referrerpolicy="no-referrer"
+                  />
+                  <div v-else class="google-otp-avatar-fallback" aria-hidden="true">
+                    <i class="fa-brands fa-google"></i>
+                  </div>
+                  <div style="min-inline-size: 0;">
+                    <div class="fw-bold text-dark small" style="overflow-wrap: break-word;">{{ googleOtpState.name }}</div>
+                    <small class="text-muted d-block" style="overflow-wrap: anywhere;">{{ googleOtpState.email }}</small>
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success" style="flex-shrink: 0;">
+                  <i class="fa-brands fa-google me-1"></i> Terhubung
+                </span>
+              </div>
+
+              <div v-if="googleOtpError" class="modern-alert alert-error mb-3" role="alert" aria-live="assertive">
+                <i class="fa-solid fa-triangle-exclamation alert-icon" aria-hidden="true"></i>
+                <div class="alert-text">{{ googleOtpError }}</div>
+              </div>
+              <div v-if="googleOtpInfo" class="modern-alert alert-info-modern mb-3" role="status" aria-live="polite">
+                <i class="fa-solid fa-envelope-circle-check alert-icon" aria-hidden="true"></i>
+                <div class="alert-text">{{ googleOtpInfo }}</div>
+              </div>
+
+              <form method="POST" @submit.prevent="submitGoogleVerifyOtp" aria-labelledby="google-otp-heading">
+                <div class="input-group-modern mb-4">
+                  <label for="google-otp-input" class="modern-label">
+                    <span>Kode OTP Verifikasi (6 Digit Angka) <strong class="text-danger" aria-hidden="true">*</strong></span>
+                  </label>
+                  <span id="google-otp-hint" class="field-hint-above">
+                    Periksa kotak masuk atau folder Spam email <strong>{{ googleOtpState?.email }}</strong>. Berlaku selama 10 menit.
+                  </span>
+                  <div class="modern-field-wrapper">
+                    <i class="fa-solid fa-key field-icon" aria-hidden="true"></i>
+                    <input id="google-otp-input"
+                           ref="googleOtpInputRef"
+                           name="otp"
+                           type="text"
+                           inputmode="numeric"
+                           autocomplete="one-time-code"
+                           autocorrect="off"
+                           autocapitalize="none"
+                           spellcheck="false"
+                           pattern="\d{6}"
+                           maxlength="6"
+                           enterkeyhint="done"
+                           :value="googleOtpCode"
+                           @input="handleGoogleOtpInput"
+                           class="modern-input modern-input-accessible otp-single-input"
+                           aria-describedby="google-otp-hint"
+                           :aria-invalid="googleOtpError ? 'true' : 'false'"
+                           placeholder="000000"
+                           required />
+                  </div>
+                </div>
+
+                <button type="submit" class="btn-modern-submit mb-3" :disabled="googleOtpVerifying">
+                  <i v-if="googleOtpVerifying" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  <i v-else class="fa-solid fa-shield-check" aria-hidden="true"></i>
+                  <span>{{ googleOtpVerifying ? 'Memverifikasi OTP...' : 'Verifikasi OTP & Masuk' }}</span>
+                </button>
+
+                <div class="text-center">
+                  <span class="small text-muted d-block mb-2">Belum menerima email kode OTP?</span>
+                  <button type="button"
+                          class="btn-resend-link"
+                          :disabled="googleOtpResending || googleOtpCooldown > 0"
+                          @click="resendGoogleOtp">
+                    <i v-if="googleOtpResending" class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                    <i v-else class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                    <span v-if="googleOtpCooldown > 0">Kirim Ulang OTP ({{ googleOtpCooldown }}d)</span>
+                    <span v-else>Kirim Ulang Kode OTP</span>
+                  </button>
+                </div>
+              </form>
             </div>
 
             <!-- SUB-VIEW 1B: FORGOT PASSWORD (EMAIL -> OTP -> RESET PASSWORD) -->
@@ -1187,11 +1311,19 @@ const props = defineProps({
   pendingClaim: {
     type: Object,
     default: null
+  },
+  pendingGoogleOtp: {
+    type: Object,
+    default: null
   }
 })
 
 const customer = ref(props.initialClient)
 const isLoggedIn = computed(() => !!customer.value && !!customer.value.id)
+const customerInitial = computed(() => {
+  const name = (customer.value?.name || 'P').trim()
+  return name.charAt(0).toUpperCase()
+})
 const claimBanner = ref(props.claimFeedback || null)
 const pendingClaimInfo = ref(props.pendingClaim || null)
 
@@ -1199,12 +1331,148 @@ const pendingClaimInfo = ref(props.pendingClaim || null)
 const activeTab = ref('points')
 
 // Guest Portal Auth Tabs
-const authTab = ref('login') // 'login', 'register', or 'forgot'
+const authTab = ref(props.pendingGoogleOtp && !props.initialClient ? 'google_otp' : 'login') // 'login', 'register', 'forgot', or 'google_otp'
 const loggingIn = ref(false)
 const loginError = ref('')
 const loginSuccessMsg = ref('')
 const showResendActivation = ref(false)
 const resendingActivation = ref(false)
+
+// Google OAuth Mandatory OTP Verification State
+const googleOtpState = ref(props.pendingGoogleOtp || null)
+const googleOtpCode = ref('')
+const googleOtpError = ref('')
+const googleOtpInfo = ref(
+  props.pendingGoogleOtp?.email
+    ? `Kode OTP 6 digit telah dikirim ke email ${props.pendingGoogleOtp.email}.`
+    : ''
+)
+const googleOtpVerifying = ref(false)
+const googleOtpResending = ref(false)
+const googleOtpCancelling = ref(false)
+const googleOtpCooldown = ref(Number(props.pendingGoogleOtp?.resend_wait || 0))
+let googleOtpCooldownTimer = null
+const googleOtpHeadingRef = ref(null)
+const googleOtpInputRef = ref(null)
+
+const startGoogleOtpCooldown = (seconds = 60) => {
+  if (googleOtpCooldownTimer) clearInterval(googleOtpCooldownTimer)
+  googleOtpCooldown.value = Math.max(0, Number(seconds) || 0)
+  if (googleOtpCooldown.value <= 0) return
+  googleOtpCooldownTimer = setInterval(() => {
+    if (googleOtpCooldown.value <= 1) {
+      googleOtpCooldown.value = 0
+      clearInterval(googleOtpCooldownTimer)
+      googleOtpCooldownTimer = null
+    } else {
+      googleOtpCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+const handleGoogleOtpInput = (event) => {
+  const digits = String(event.target.value || '').replace(/\D/g, '').slice(0, 6)
+  googleOtpCode.value = digits
+  if (event.target.value !== digits) {
+    event.target.value = digits
+  }
+  googleOtpError.value = ''
+}
+
+const submitGoogleVerifyOtp = async () => {
+  const otp = (googleOtpCode.value || '').replace(/\D/g, '')
+  if (otp.length !== 6) {
+    googleOtpError.value = 'Kode OTP harus terdiri dari tepat 6 digit angka.'
+    googleOtpInputRef.value?.focus()
+    return
+  }
+
+  try {
+    googleOtpVerifying.value = true
+    googleOtpError.value = ''
+
+    const params = new URLSearchParams(window.location.search)
+    const activeClaimToken = pendingClaimInfo.value?.token || params.get('claim_token') || ''
+    const res = await axios.post('/api/v1/customer/google-otp/verify', {
+      otp,
+      ...(activeClaimToken ? { claim_token: activeClaimToken } : {})
+    })
+
+    if (res.data?.success && res.data?.client) {
+      if (res.data.claim_result) {
+        claimBanner.value = {
+          success: !!res.data.claim_result.success,
+          message: res.data.claim_result.message || res.data.message
+        }
+        pendingClaimInfo.value = null
+      }
+      googleOtpState.value = null
+      googleOtpCode.value = ''
+      googleOtpInfo.value = ''
+      syncCustomerData(res.data.client)
+
+      const returnTo = res.data.return_to || '/customer/profile'
+      if (returnTo && !returnTo.startsWith('/customer/profile')) {
+        const sep = returnTo.includes('?') ? '&' : '?'
+        router.visit(`${returnTo}${sep}google_login=success`)
+        return
+      }
+
+      authTab.value = 'login'
+    }
+  } catch (err) {
+    googleOtpError.value = err.response?.data?.message || 'Kode OTP tidak valid atau sudah kedaluwarsa.'
+    if (err.response?.data?.expired || err.response?.data?.locked) {
+      googleOtpCode.value = ''
+    }
+    googleOtpInputRef.value?.focus()
+  } finally {
+    googleOtpVerifying.value = false
+  }
+}
+
+const resendGoogleOtp = async () => {
+  if (googleOtpCooldown.value > 0 || googleOtpResending.value) return
+  try {
+    googleOtpResending.value = true
+    googleOtpError.value = ''
+    const res = await axios.post('/api/v1/customer/google-otp/resend')
+    if (res.data?.success) {
+      googleOtpCode.value = ''
+      googleOtpInfo.value = res.data.message || 'Kode OTP baru telah dikirim ulang ke email Google Anda.'
+      startGoogleOtpCooldown(res.data.resend_wait || 60)
+      await nextTick()
+      googleOtpInputRef.value?.focus()
+    }
+  } catch (err) {
+    googleOtpError.value = err.response?.data?.message || 'Gagal mengirim ulang kode OTP.'
+    if (err.response?.data?.resend_wait) {
+      startGoogleOtpCooldown(err.response.data.resend_wait)
+    }
+    if (err.response?.data?.expired) {
+      googleOtpState.value = null
+      authTab.value = 'login'
+      loginError.value = err.response.data.message
+    }
+  } finally {
+    googleOtpResending.value = false
+  }
+}
+
+const cancelGoogleOtp = async () => {
+  try {
+    googleOtpCancelling.value = true
+    await axios.post('/api/v1/customer/google-otp/cancel')
+  } catch (e) {
+  } finally {
+    googleOtpCancelling.value = false
+    googleOtpState.value = null
+    googleOtpCode.value = ''
+    googleOtpError.value = ''
+    googleOtpInfo.value = ''
+    authTab.value = 'login'
+  }
+}
 
 const loginForm = ref({
   email: '',
@@ -1632,6 +1900,7 @@ const syncCustomerData = (clientData) => {
     selectedStoreIds.value = (clientData.stores || []).map(s => s.id)
     localStorage.setItem('naumil_customer_session', JSON.stringify(clientData))
     localStorage.setItem('naumil_user', JSON.stringify(clientData))
+    window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: clientData }))
   }
 }
 
@@ -1819,6 +2088,7 @@ const handleLogout = async () => {
 
   localStorage.removeItem('naumil_customer_session')
   localStorage.removeItem('naumil_user')
+  window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: null }))
   customer.value = null
   router.visit('/')
 }
@@ -1859,10 +2129,12 @@ const getStatusBadgeClass = (status) => {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   const params = new URLSearchParams(window.location.search)
   const googleError = params.get('google_error')
   const googleLogin = params.get('google_login')
+  const googleOtpParam = params.get('google_otp')
+
   if (googleError) {
     loginError.value = googleError
     params.delete('google_error')
@@ -1875,8 +2147,25 @@ onMounted(() => {
     window.history.replaceState({}, '', cleanUrl)
   }
 
+  if (googleOtpParam) {
+    params.delete('google_otp')
+    const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '')
+    window.history.replaceState({}, '', cleanUrl)
+  }
+
   if (props.initialClient) {
     syncCustomerData(props.initialClient)
+  } else if (googleOtpState.value) {
+    // Pastikan sesi lokal lama dibersihkan agar tidak mem-bypass verifikasi OTP Google
+    localStorage.removeItem('naumil_customer_session')
+    localStorage.removeItem('naumil_user')
+    window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: null }))
+    authTab.value = 'google_otp'
+    if (googleOtpCooldown.value > 0) {
+      startGoogleOtpCooldown(googleOtpCooldown.value)
+    }
+    await nextTick()
+    googleOtpInputRef.value?.focus()
   } else {
     fetchProfileData()
     // Jika dibuka dari tautan ?forgot=1 (mis. dari modal login StoreFront / Campaign)
@@ -1895,6 +2184,10 @@ onBeforeUnmount(() => {
     clearInterval(forgotCooldownTimer)
     forgotCooldownTimer = null
   }
+  if (googleOtpCooldownTimer) {
+    clearInterval(googleOtpCooldownTimer)
+    googleOtpCooldownTimer = null
+  }
 })
 </script>
 
@@ -1908,24 +2201,24 @@ onBeforeUnmount(() => {
   max-width: 780px;
 }
 
-/* Membership VIP Card */
+/* Membership VIP Card — Refined, High-Contrast, Zero Duplication */
 .membership-vip-card {
-  background: linear-gradient(135deg, #881337 0%, #be123c 50%, #4c0519 100%);
-  color: white;
-  border-radius: 20px;
+  background: linear-gradient(135deg, #3b071e 0%, #7f1035 55%, #9f1239 100%);
+  color: #ffffff;
+  border-radius: 22px;
   position: relative;
-  overflow: hidden;
-  padding: 2rem;
-  border: 1px solid rgba(251, 191, 36, 0.3);
+  overflow: clip;
+  padding: 1.75rem 2rem;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  box-shadow: 0 14px 36px -10px rgba(76, 5, 25, 0.35), 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .vip-pattern-overlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-image: radial-gradient(circle at 80% 20%, rgba(251, 191, 36, 0.18) 0%, transparent 60%);
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 88% 18%, rgba(251, 191, 36, 0.2) 0%, transparent 45%),
+    radial-gradient(circle at 12% 95%, rgba(244, 63, 94, 0.25) 0%, transparent 50%);
   pointer-events: none;
 }
 
@@ -1934,38 +2227,343 @@ onBeforeUnmount(() => {
   z-index: 1;
 }
 
+.vip-hero-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.vip-identity {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  min-inline-size: 0;
+  flex: 1 1 320px;
+}
+
+.vip-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: clip;
+}
+
+.vip-avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vip-avatar-initial {
+  font-family: var(--font-display, inherit);
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #4c0519;
+  line-height: 1;
+}
+
+.vip-identity-body {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.vip-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
 .badge-vip {
-  background: rgba(251, 191, 36, 0.2);
-  color: #fbbf24;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
   border: 1px solid rgba(251, 191, 36, 0.4);
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 
 .badge-verified {
-  background: rgba(34, 197, 94, 0.2);
-  color: #4ade80;
-  border: 1px solid rgba(34, 197, 94, 0.4);
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 0.76rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 
 .vip-name {
   font-family: var(--font-display, inherit);
   font-weight: 800;
-  font-size: 1.85rem;
+  font-size: clamp(1.3rem, 1.05rem + 1vw, 1.8rem);
+  color: #ffffff;
+  line-height: 1.2;
+  margin: 0 0 0.45rem 0;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
-.points-display-box {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1.5px solid rgba(251, 191, 36, 0.4);
-  min-width: 220px;
-  backdrop-filter: blur(8px);
+.vip-meta-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1rem;
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.vip-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.vip-meta-item i {
+  color: rgba(253, 230, 138, 0.9);
+  font-size: 0.82rem;
+}
+
+.vip-meta-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px dashed rgba(255, 255, 255, 0.38);
+  color: #fef3c7;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.vip-meta-action:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(253, 230, 138, 0.75);
+}
+
+.vip-actions-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+.vip-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-block-size: 42px;
+  padding: 0.55rem 1.15rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  color: #451a03;
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-decoration: none;
+  border: none;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.32);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.vip-btn-primary:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 10px 22px rgba(245, 158, 11, 0.4);
+  color: #451a03;
+}
+
+.vip-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-block-size: 42px;
+  padding: 0.55rem 1rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.vip-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.5);
+  transform: translateY(-1px);
+}
+
+/* Horizontal Responsive 4-Column KPI Grid */
+.stats-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.kpi-stat-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 1.05rem 1.15rem;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  min-inline-size: 0;
+}
+
+.kpi-stat-card:hover {
+  transform: translateY(-2px);
+  border-color: #fecdd3;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.07);
+}
+
+.kpi-icon-box {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+.kpi-icon-amber {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.kpi-icon-rose {
+  background: #ffe4e6;
+  color: #e11d48;
+}
+
+.kpi-icon-emerald {
+  background: #dcfce7;
+  color: #059669;
+}
+
+.kpi-icon-violet {
+  background: #f3e8ff;
+  color: #7c3aed;
+}
+
+.kpi-body {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.kpi-value {
+  font-size: clamp(1.1rem, 0.95rem + 0.5vw, 1.35rem);
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.kpi-unit {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+/* 2-Column Responsive Cards Grid (Addresses & Affiliated Stores) */
+.cp-cards-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.cp-grid-card-wrap {
+  min-inline-size: 0;
+}
+
+.google-otp-avatar {
+  display: block;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.google-otp-avatar-fallback {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #be123c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 960px) and (min-width: 768px) {
+  .kpi-stat-card {
+    flex-direction: column;
+    text-align: center;
+    padding: 0.9rem 0.65rem;
+    gap: 0.55rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .stats-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .cp-cards-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 340px) {
+  .stats-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Tabs */
@@ -2754,12 +3352,27 @@ onBeforeUnmount(() => {
   .membership-vip-card {
     padding: 1.25rem;
   }
-  .vip-name {
-    font-size: 1.4rem;
+  .vip-avatar {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
   }
-  .points-display-box {
+  .vip-actions-group {
     width: 100%;
-    margin-top: 1rem;
+  }
+  .vip-btn-primary,
+  .vip-btn-ghost {
+    flex: 1 1 auto;
+  }
+  .kpi-stat-card {
+    padding: 0.85rem 0.9rem;
+    gap: 0.7rem;
+  }
+  .kpi-icon-box {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    font-size: 1rem;
   }
   .tab-btn {
     width: 100%;

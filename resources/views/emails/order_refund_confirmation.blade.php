@@ -1,160 +1,96 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Konfirmasi Pembatalan & Pengembalian Dana</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      background-color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      color: #1e293b;
-      line-height: 1.6;
-    }
-    .wrapper {
-      width: 100%;
-      background-color: #f8fafc;
-      padding: 30px 10px;
-    }
-    .container {
-      max-width: 560px;
-      margin: 0 auto;
-      background-color: #ffffff;
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.06);
-      border: 1px solid #e2e8f0;
-    }
-    .header {
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-      padding: 28px 25px;
-      text-align: center;
-      color: #ffffff;
-    }
-    .brand-title {
-      font-size: 22px;
-      font-weight: 800;
-      margin: 0;
-      color: #ffffff;
-    }
-    .brand-subtitle {
-      font-size: 12px;
-      color: #94a3b8;
-      margin: 4px 0 0 0;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-    .content {
-      padding: 30px 25px;
-    }
-    .status-badge {
-      display: inline-block;
-      background-color: #fee2e2;
-      color: #b91c1c;
-      font-weight: 700;
-      font-size: 13px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      margin-bottom: 14px;
-    }
-    .alert-banner {
-      background-color: #f0fdf4;
-      border: 1px solid #bbf7d0;
-      border-radius: 10px;
-      padding: 16px;
-      color: #166534;
-      font-size: 13.5px;
-      margin: 20px 0;
-    }
-    .order-box {
-      background-color: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 16px;
-      margin: 20px 0;
-      font-size: 13.5px;
-    }
-    .footer {
-      background-color: #f8fafc;
-      padding: 20px 25px;
-      text-align: center;
-      font-size: 12px;
-      color: #64748b;
-      border-top: 1px solid #e2e8f0;
-    }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="container">
-      <div class="header">
-        <h1 class="brand-title">🍚 Naumil Rice</h1>
-        <p class="brand-subtitle">{{ $order->store->name ?? 'Store System' }}</p>
-      </div>
+@extends('emails.layouts.naumil')
 
-      <div class="content">
-        <span class="status-badge">PESANAN BERHASIL DIBATALKAN</span>
-        <h2 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 0 0 10px 0;">
-          Permohonan Pembatalan Diterima
-        </h2>
-        <p style="font-size: 14px; color: #475569;">
-          Halo <strong>{{ $order->client->name ?? 'Pelanggan' }}</strong>,<br>
-          Pesanan Anda dengan nomor <strong>#{{ $order->order_number }}</strong> telah berhasil dibatalkan.
-        </p>
+@section('title', 'Konfirmasi Pembatalan & Pengembalian Dana - Naumil Store')
+@section('preheader', 'Pesanan #' . $order->order_number . ' telah berhasil dibatalkan. Simak rincian pengembalian dana Anda.')
+@section('header_subtitle', strtoupper($order->store->name ?? 'KULINER NUSANTARA & OPEN PO'))
 
-        @if($order->cancellation_reason)
-        <div style="background-color: #f8fafc; border-left: 4px solid #ef4444; padding: 10px 14px; border-radius: 4px; margin: 14px 0; font-size: 13.5px;">
-          <strong>Alasan Pembatalan:</strong> {{ $order->cancellation_reason }}
-          @if($order->cancellation_remark)
-            <br><span style="color: #64748b;">Catatan: {{ $order->cancellation_remark }}</span>
-          @endif
-        </div>
+@section('badge')
+  <span style="display: inline-block; padding: 5px 12px; border-radius: 999px; background-color: #fee2e2; border: 1px solid #fecaca; color: #b91c1c; font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">
+    PESANAN BERHASIL DIBATALKAN
+  </span>
+@endsection
+
+@section('content')
+  <h2 style="margin: 0 0 10px 0; font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.3;">
+    Permohonan Pembatalan Diterima
+  </h2>
+
+  <p style="margin: 0 0 16px 0; font-size: 14px; color: #475569; line-height: 1.65;">
+    Halo <strong style="color: #0f172a;">{{ $order->client->name ?? 'Pelanggan' }}</strong>,<br>
+    Pesanan Anda dengan nomor <strong style="color: #be123c;">#{{ $order->order_number }}</strong> telah berhasil dibatalkan.
+  </p>
+
+  @if($order->cancellation_reason)
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 14px 0;">
+    <tr>
+      <td style="background-color: #fff1f2; border: 1px solid #fecdd3; border-left: 4px solid #e11d48; border-radius: 10px; padding: 12px 15px; font-size: 13.5px; color: #334155;">
+        <strong style="color: #9f1239;">Alasan Pembatalan:</strong> {{ $order->cancellation_reason }}
+        @if($order->cancellation_remark)
+          <br><span style="color: #64748b;">Catatan: {{ $order->cancellation_remark }}</span>
         @endif
+      </td>
+    </tr>
+  </table>
+  @endif
 
-        @if($order->refund_bank_name || $order->refund_bank_account_number)
-        <div class="alert-banner">
-          <strong style="font-size: 14px; display: block; margin-bottom: 4px;">💰 Informasi Pengembalian Dana (Refund H+1):</strong>
-          Pengembalian dana sebesar <strong>Rp {{ number_format($order->total_amount, 0, ',', '.') }}</strong> akan diproses pada <strong>H+1 hari kerja</strong> ke rekening berikut:
-          <ul style="margin: 8px 0 0 0; padding-left: 20px;">
-            <li><strong>Bank:</strong> {{ $order->refund_bank_name }}</li>
-            <li><strong>Nomor Rekening:</strong> {{ $order->refund_bank_account_number }}</li>
-            <li><strong>Atas Nama:</strong> {{ $order->refund_bank_account_name }}</li>
-          </ul>
-          <p style="margin: 8px 0 0 0; font-size: 12.5px;">
-            Bukti transfer refund akan otomatis dikirimkan ke email ini setelah dana berhasil dikembalikan oleh admin.
-          </p>
+  @if($order->refund_bank_name || $order->refund_bank_account_number)
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 18px 0;">
+    <tr>
+      <td style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; border-radius: 12px; padding: 16px 18px; color: #065f46; font-size: 13.5px; line-height: 1.6;">
+        <div style="font-size: 14px; font-weight: 800; color: #064e3b; margin-bottom: 6px;">
+          Informasi Pengembalian Dana (Refund H+1)
         </div>
-        @endif
-
-        <div class="order-box">
-          <strong style="color: #0f172a; display: block; margin-bottom: 8px;">Ringkasan Pesanan yang Dibatalkan:</strong>
-          <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-            @foreach($order->items as $it)
-            <tr>
-              <td style="padding: 4px 0; color: #475569;">{{ $it->quantity }}x {{ $it->menu_name }}</td>
-              <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #0f172a;">Rp {{ number_format($it->subtotal, 0, ',', '.') }}</td>
-            </tr>
-            @endforeach
-            <tr style="border-top: 1px solid #e2e8f0;">
-              <td style="padding: 8px 0 4px 0; font-weight: 700; color: #0f172a;">Total Tagihan:</td>
-              <td style="padding: 8px 0 4px 0; text-align: right; font-weight: 800; color: #0f172a;">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
-            </tr>
-          </table>
-        </div>
-
-        <p style="font-size: 13px; color: #64748b;">
-          Terima kasih telah mengunjungi Naumil Rice. Kami berharap dapat melayani pesanan Anda kembali di kesempatan berikutnya.
+        Pengembalian dana sebesar <strong>Rp {{ number_format($order->total_amount, 0, ',', '.') }}</strong> akan diproses pada <strong>H+1 hari kerja</strong> ke rekening berikut:
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 10px; font-size: 13px;">
+          <tr>
+            <td style="padding: 3px 0; color: #047857; width: 40%;">Bank</td>
+            <td style="padding: 3px 0; font-weight: 700; color: #064e3b; text-align: right;">{{ $order->refund_bank_name }}</td>
+          </tr>
+          <tr>
+            <td style="padding: 3px 0; color: #047857;">Nomor Rekening</td>
+            <td style="padding: 3px 0; font-weight: 700; color: #064e3b; text-align: right; font-family: 'Courier New', monospace;">{{ $order->refund_bank_account_number }}</td>
+          </tr>
+          <tr>
+            <td style="padding: 3px 0; color: #047857;">Atas Nama</td>
+            <td style="padding: 3px 0; font-weight: 700; color: #064e3b; text-align: right;">{{ $order->refund_bank_account_name }}</td>
+          </tr>
+        </table>
+        <p style="margin: 10px 0 0 0; font-size: 12px; color: #047857;">
+          Bukti transfer refund akan otomatis dikirimkan ke email ini setelah dana berhasil dikembalikan oleh admin.
         </p>
-      </div>
+      </td>
+    </tr>
+  </table>
+  @endif
 
-      <div class="footer">
-        &copy; {{ date('Y') }} Naumil Rice. Seluruh hak cipta dilindungi undang-undang.<br>
-        Email otomatis sistem &bull; Hubungi cabang toko jika Anda membutuhkan bantuan lebih lanjut.
-      </div>
-    </div>
-  </div>
-</body>
-</html>
+  <!-- Cancelled Items Summary -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin: 18px 0;">
+    <tr>
+      <td style="padding: 16px 18px;">
+        <div style="font-size: 11.5px; font-weight: 800; color: #9f1239; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;">
+          Ringkasan Pesanan yang Dibatalkan
+        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size: 13px;">
+          @foreach($order->items as $it)
+          <tr>
+            <td style="padding: 6px 0; color: #475569; border-bottom: 1px dashed #e2e8f0;">{{ $it->quantity }}x {{ $it->menu_name }}</td>
+            <td style="padding: 6px 0; text-align: right; font-weight: 600; color: #0f172a; font-family: 'Courier New', monospace; border-bottom: 1px dashed #e2e8f0;">Rp {{ number_format($it->subtotal, 0, ',', '.') }}</td>
+          </tr>
+          @endforeach
+          <tr>
+            <td style="padding: 10px 0 2px 0; font-weight: 800; color: #0f172a; font-size: 14px;">Total Tagihan</td>
+            <td style="padding: 10px 0 2px 0; text-align: right; font-weight: 800; color: #be123c; font-size: 14px; font-family: 'Courier New', monospace;">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 
+  <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.6;">
+    Terima kasih telah mengunjungi Naumil Store. Kami berharap dapat melayani pesanan Anda kembali di kesempatan berikutnya.
+  </p>
+@endsection
+
+@section('footer_note')
+  Email otomatis sistem Naumil Store &bull; Hubungi cabang toko jika Anda membutuhkan bantuan lebih lanjut.
+@endsection

@@ -549,23 +549,28 @@ textarea {
   }
 }
 
-/* Floating Cart Bar (Bottom sticky) */
+/* Floating Cart Bar (Desktop compact sticky bar — hidden on mobile) */
 .floating-cart-bar {
   position: fixed;
-  bottom: 1.5rem;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
   left: 50%;
   color: white;
   transform: translateX(-50%);
-  width: calc(100% - 2rem);
-  max-width: 780px;
+  width: min(520px, calc(100% - 32px));
   background: rgba(15, 23, 42, 0.95);
   backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.15);
-  padding: 0.85rem 1.4rem;
+  padding: 0.55rem 0.7rem 0.55rem 0.85rem;
   border-radius: var(--radius-full);
   z-index: 90;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(225, 29, 72, 0.3);
-  animation: slideUpFloating 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(225, 29, 72, 0.25);
+  animation: slideUpFloating 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 768px) {
+  .floating-cart-bar {
+    display: none !important;
+  }
 }
 
 @keyframes slideUpFloating {

@@ -7,6 +7,7 @@ use App\Models\CustomerNotification;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Mail\CustomerActivationMail;
+use App\Mail\CustomerGoogleLoginOtpMail;
 use App\Mail\CustomerPasswordResetOtpMail;
 use App\Mail\OrderReadyNotificationMail;
 use Illuminate\Database\QueryException;
@@ -70,6 +71,35 @@ class CustomerNotificationService
             return true;
         } catch (\Throwable $e) {
             Log::error('Failed to send password reset OTP email', [
+                'client_id' => $client->id,
+                'email' => $client->email,
+                'error' => $e->getMessage(),
+            ]);
+            return false;
+        }
+    }
+
+    /**
+     * Send 6-digit login verification OTP email after Google OAuth authentication
+     */
+    public function sendGoogleLoginOtpEmail(Client $client, string $otp): bool
+    {
+        if (empty($client->email)) {
+            Log::info('Skipping Google login OTP email: client has no email', ['client_id' => $client->id]);
+            return false;
+        }
+
+        try {
+            Mail::to($client->email)->send(new CustomerGoogleLoginOtpMail($client, $otp));
+
+            Log::info('Google login OTP email sent successfully', [
+                'client_id' => $client->id,
+                'email' => $client->email,
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Failed to send Google login OTP email', [
                 'client_id' => $client->id,
                 'email' => $client->email,
                 'error' => $e->getMessage(),

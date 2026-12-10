@@ -391,27 +391,27 @@
         </div>
       </section>
 
-      <!-- Floating Cart Button -->
-      <div v-if="cartItems.length > 0" class="floating-cart-bar">
-        <div class="container d-flex justify-content-between align-items-center">
-          <div class="d-flex align-items-center gap-3">
-            <div class="cart-icon-bubble">
+      <!-- Floating Cart Bar (Desktop only — hidden on mobile; compact & responsive) -->
+      <div v-if="cartItems.length > 0" class="floating-cart-bar" role="region" aria-label="Ringkasan Keranjang Belanja">
+        <div class="floating-cart-inner">
+          <div class="floating-cart-left">
+            <div class="cart-icon-bubble" aria-hidden="true">
               <i class="fa-solid fa-bag-shopping"></i>
               <span class="bubble-count">{{ cartTotalQuantity }}</span>
             </div>
-            <!-- Informasi Floating Cart Button (disembunyikan di versi mobile) -->
-            <div class="floating-cart-info d-none d-md-block">
-              <div class="fw-bold fs-6 font-mono">Total Belanja: Rp {{ formatPrice(cartFinalPrice) }}</div>
-              <small class="text-light opacity-75">
-                {{ cartItems.length }} varian menu dipilih
-                <span v-if="finalEarnedPoints > 0" class="badge bg-warning text-dark ms-1">
+            <div class="floating-cart-info">
+              <div class="floating-cart-total font-mono">Rp {{ formatPrice(cartFinalPrice) }}</div>
+              <div class="floating-cart-sub">
+                <span>{{ cartItems.length }} varian menu</span>
+                <span v-if="finalEarnedPoints > 0" class="floating-cart-pts">
                   +{{ finalEarnedPoints }} Pts
                 </span>
-              </small>
+              </div>
             </div>
           </div>
-          <button class="btn btn-floating-checkout fw-bold px-4 py-2" @click="showCartModal = true">
-            <i class="fa-solid fa-arrow-right me-1"></i> Lihat Keranjang & Checkout
+          <button type="button" class="btn btn-floating-checkout" @click="showCartModal = true">
+            <span>Checkout</span>
+            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -1521,6 +1521,10 @@ const switchToAccountForDelivery = () => {
 
 const startGoogleLoginForDelivery = () => {
   backupCartForGoogleLogin()
+  try {
+    localStorage.removeItem('naumil_customer_session')
+    localStorage.removeItem('naumil_user')
+  } catch (e) {}
   const returnTo = `/${props.store.slug}?open_checkout=1&fulfillment=delivery`
   window.location.href = `/auth/google?return_to=${encodeURIComponent(returnTo)}&store_id=${props.store.id}`
 }
@@ -1588,6 +1592,7 @@ const applyClientData = (client) => {
   customerConcat.value = `${client.name} (${client.email})`
   loadSavedAddressesForClient(client)
   localStorage.setItem('naumil_customer_session', JSON.stringify(client))
+  window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: client }))
 }
 
 // Register as loyalty customer
@@ -1681,6 +1686,8 @@ const resendActivationEmail = async () => {
 
 const logoutCustomer = async () => {
   localStorage.removeItem('naumil_customer_session')
+  localStorage.removeItem('naumil_user')
+  window.dispatchEvent(new CustomEvent('naumil-customer-updated', { detail: null }))
   isCustomerLoggedIn.value = false
   customerConcat.value = ''
   customerPoints.value = 0
@@ -2673,32 +2680,78 @@ const cleanPhone = (phone) => {
   -webkit-box-orient: vertical;
 }
 
-/* Floating Cart Bar */
+/* Floating Cart Bar — Compact on Desktop, Hidden on Mobile */
 .floating-cart-bar {
   position: fixed;
-  bottom: 20px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
-  width: calc(100% - 40px);
-  max-width: 900px;
-  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
-  padding: 0.85rem 1.5rem;
+  width: min(520px, calc(100% - 32px));
+  background: linear-gradient(135deg, #be123c 0%, #9f1239 100%);
+  color: #ffffff;
+  padding: 0.55rem 0.65rem 0.55rem 0.85rem;
   border-radius: 9999px;
-  box-shadow: 0 10px 30px rgba(225, 29, 72, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 28px rgba(159, 18, 57, 0.34);
   z-index: 1000;
+}
+
+.floating-cart-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.floating-cart-left {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-inline-size: 0;
+}
+
+.floating-cart-info {
+  min-inline-size: 0;
+  line-height: 1.2;
+}
+
+.floating-cart-total {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.floating-cart-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.86);
+  margin-top: 1px;
+}
+
+.floating-cart-pts {
+  background: #fbbf24;
+  color: #451a03;
+  font-weight: 800;
+  font-size: 0.68rem;
+  padding: 1px 7px;
+  border-radius: 999px;
 }
 
 .cart-icon-bubble {
   position: relative;
-  width: 44px;
-  height: 44px;
-  background: white;
-  color: #e11d48;
+  width: 36px;
+  height: 36px;
+  background: #ffffff;
+  color: #be123c;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.2rem;
+  font-size: 0.95rem;
+  flex-shrink: 0;
 }
 
 .bubble-count {
@@ -2706,15 +2759,22 @@ const cleanPhone = (phone) => {
   top: -4px;
   right: -4px;
   background: #0f172a;
-  color: white;
-  font-size: 0.72rem;
+  color: #ffffff;
+  font-size: 0.66rem;
   font-weight: 800;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@media (max-width: 768px) {
+  .floating-cart-bar {
+    display: none !important;
+  }
 }
 
 /* Modal styles */
@@ -2883,16 +2943,20 @@ const cleanPhone = (phone) => {
 
 .btn-floating-checkout {
   background: #ffffff !important;
-  color: #e11d48 !important;
+  color: #be123c !important;
   border: none !important;
   border-radius: 9999px !important;
-  font-weight: 700 !important;
-  padding: 0.65rem 1.4rem !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15) !important;
-  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  font-weight: 800 !important;
+  font-size: 0.82rem !important;
+  padding: 0.5rem 1rem !important;
+  min-block-size: 36px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14) !important;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .btn-floating-checkout:hover {

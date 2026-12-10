@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Client;
+use App\Services\CustomerNotificationService;
 use App\Services\OrderReceiptHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -182,10 +184,6 @@ class GoogleAuthController extends Controller
                         'name' => $client->name ?: $name,
                         'email' => $email,
                         'is_loyalty_member' => true,
-                        'is_active' => true,
-                        'activated_at' => $client->activated_at ?? now(),
-                        'email_verified_at' => $client->email_verified_at ?? now(),
-                        'activation_token' => null,
                     ]);
                 } else {
                     $client = Client::create([
@@ -195,9 +193,7 @@ class GoogleAuthController extends Controller
                         'avatar' => $avatar !== '' ? $avatar : null,
                         'whatsapp' => '',
                         'is_loyalty_member' => true,
-                        'is_active' => true,
-                        'activated_at' => now(),
-                        'email_verified_at' => now(),
+                        'is_active' => false,
                     ]);
                 }
 
@@ -208,33 +204,242 @@ class GoogleAuthController extends Controller
                 return $client;
             });
 
-            // Set customer session (sama dengan loginLoyalty)
-            session([
-                'customer_client_id' => $client->id,
-                'customer_email' => $client->email,
-                'customer_name' => $client->name,
-                'customer_is_loyalty' => true,
+            // Pastikan belum login penuh sebelum verifikasi OTP selesai
+            session()->forget([
+                'customer_client_id',
+                'customer_email',
+                'customer_name',
+                'customer_is_loyalty',
             ]);
 
-            // Klaim QR Point struk jika ada yang tertunda
-            $pendingClaimToken = trim((string) (
-                session('pending_loyalty_claim_token')
-                ?: $request->cookie('naumil_pending_claim_token', '')
-            ));
-            if ($pendingClaimToken !== '') {
-                OrderReceiptHelper::claimOrderPointsByToken($pendingClaimToken, $client);
-                session()->forget('pending_loyalty_claim_token');
+            $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+            $sent = app(CustomerNotificationService::class)->sendGoogleLoginOtpEmail($client, $otp);
+
+            if (!$sent && app()->environment('production')) {
+                return $this->redirectWithParam($returnTo, 'google_error', 'Gagal mengirim kode OTP ke email Google Anda. Silakan coba lagi.');
             }
 
-            $redirect = $this->redirectWithParam($returnTo, 'google_login', 'success');
-            if ($pendingClaimToken !== '') {
-                $redirect->withoutCookie('naumil_pending_claim_token');
+            session([
+                'google_otp_pending' => [
+                    'client_id' => $client->id,
+                    'email' => $client->email,
+                    'name' => $client->name,
+                    'avatar' => $client->avatar,
+                    'otp_hash' => Hash::make($otp),
+                    'expires_at' => now()->addMinutes(10)->timestamp,
+                    'attempts' => 0,
+                    'last_sent_at' => now()->timestamp,
+                    'return_to' => $returnTo,
+                    'store_id' => $storeId,
+                ],
+            ]);
+
+            if (!app()->environment('production')) {
+                Log::info("Google Login OTP for {$client->email}: {$otp}");
             }
-            return $redirect;
+
+            return redirect('/customer/profile?google_otp=1');
         } catch (\Throwable $e) {
             Log::error('Google OAuth callback error: ' . $e->getMessage());
             return $this->redirectWithParam($returnTo, 'google_error', 'Terjadi kesalahan saat login dengan Google.');
         }
+    }
+
+    /**
+     * Verifikasi kode OTP 6 digit setelah autentikasi Google berhasil.
+     */
+    public function verifyOtp(Request $request)
+    {
+        $validated = $request->validate([
+            'otp' => 'required|digits:6',
+        ], [
+            'otp.required' => 'Kode OTP 6 digit wajib diisi.',
+            'otp.digits' => 'Kode OTP harus terdiri dari tepat 6 digit angka.',
+        ]);
+
+        $pending = session('google_otp_pending');
+        if (!is_array($pending) || empty($pending['client_id']) || empty($pending['otp_hash'])) {
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Sesi verifikasi OTP Google tidak ditemukan atau sudah kedaluwarsa. Silakan masuk ulang dengan Google.',
+            ], 422);
+        }
+
+        if ((int) ($pending['expires_at'] ?? 0) < now()->timestamp) {
+            session()->forget('google_otp_pending');
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Kode OTP sudah kedaluwarsa. Silakan masuk ulang dengan Google atau kirim ulang kode OTP.',
+            ], 422);
+        }
+
+        if ((int) ($pending['attempts'] ?? 0) >= 5) {
+            session()->forget('google_otp_pending');
+            return response()->json([
+                'success' => false,
+                'locked' => true,
+                'message' => 'Terlalu banyak percobaan OTP salah. Silakan ulangi login dengan Google.',
+            ], 429);
+        }
+
+        $inputOtp = trim((string) $validated['otp']);
+        if (!Hash::check($inputOtp, (string) $pending['otp_hash'])) {
+            $attempts = (int) ($pending['attempts'] ?? 0) + 1;
+            $remaining = max(0, 5 - $attempts);
+            $pending['attempts'] = $attempts;
+            session(['google_otp_pending' => $pending]);
+
+            return response()->json([
+                'success' => false,
+                'remaining_attempts' => $remaining,
+                'message' => $remaining > 0
+                    ? "Kode OTP yang Anda masukkan salah. Sisa percobaan: {$remaining} kali."
+                    : 'Batas percobaan OTP habis. Silakan kirim ulang kode OTP baru.',
+            ], 422);
+        }
+
+        $client = Client::find($pending['client_id']);
+        if (!$client) {
+            session()->forget('google_otp_pending');
+            return response()->json([
+                'success' => false,
+                'message' => 'Data akun pelanggan tidak ditemukan.',
+            ], 404);
+        }
+
+        $client->update([
+            'is_loyalty_member' => true,
+            'is_active' => true,
+            'activated_at' => $client->activated_at ?? now(),
+            'email_verified_at' => $client->email_verified_at ?? now(),
+            'activation_token' => null,
+        ]);
+
+        // Set sesi pelanggan aktif setelah OTP terverifikasi
+        session([
+            'customer_client_id' => $client->id,
+            'customer_email' => $client->email,
+            'customer_name' => $client->name,
+            'customer_is_loyalty' => true,
+        ]);
+
+        $returnTo = $this->sanitizeReturnUrl($pending['return_to'] ?? '/customer/profile');
+        session()->forget('google_otp_pending');
+
+        // Klaim QR Point struk jika ada yang tertunda
+        $claimResult = null;
+        $pendingClaimToken = trim((string) (
+            $request->input('claim_token')
+            ?: session('pending_loyalty_claim_token')
+            ?: $request->cookie('naumil_pending_claim_token', '')
+        ));
+        if ($pendingClaimToken !== '') {
+            $claimResult = OrderReceiptHelper::claimOrderPointsByToken($pendingClaimToken, $client);
+            session()->forget('pending_loyalty_claim_token');
+        }
+
+        $client->refresh()->load([
+            'stores',
+            'addresses',
+            'orders' => function ($q) {
+                $q->with(['store', 'items.menu'])->orderBy('id', 'desc');
+            },
+            'pointTransactions' => function ($q) {
+                $q->with(['store', 'order'])->orderBy('id', 'desc');
+            },
+        ]);
+
+        $response = response()->json([
+            'success' => true,
+            'authenticated' => true,
+            'message' => !empty($claimResult['success'])
+                ? $claimResult['message']
+                : "Verifikasi OTP berhasil! Selamat datang, {$client->name}.",
+            'client' => $client,
+            'return_to' => $returnTo,
+            'claim_result' => $claimResult,
+        ]);
+
+        if ($pendingClaimToken !== '') {
+            $response->withoutCookie('naumil_pending_claim_token');
+        }
+
+        return $response;
+    }
+
+    /**
+     * Kirim ulang kode OTP 6 digit untuk sesi verifikasi Google yang sedang berjalan.
+     */
+    public function resendOtp(Request $request)
+    {
+        $pending = session('google_otp_pending');
+        if (!is_array($pending) || empty($pending['client_id'])) {
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Sesi verifikasi Google sudah berakhir. Silakan klik Masuk dengan Google kembali.',
+            ], 422);
+        }
+
+        $elapsed = now()->timestamp - (int) ($pending['last_sent_at'] ?? 0);
+        if ($elapsed < 60) {
+            $wait = 60 - $elapsed;
+            return response()->json([
+                'success' => false,
+                'resend_wait' => $wait,
+                'message' => "Mohon tunggu {$wait} detik sebelum mengirim ulang kode OTP.",
+            ], 429);
+        }
+
+        $client = Client::find($pending['client_id']);
+        if (!$client) {
+            session()->forget('google_otp_pending');
+            return response()->json([
+                'success' => false,
+                'message' => 'Data akun pelanggan tidak ditemukan.',
+            ], 404);
+        }
+
+        $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $sent = app(CustomerNotificationService::class)->sendGoogleLoginOtpEmail($client, $otp);
+
+        if (!$sent && app()->environment('production')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengirim ulang email kode OTP. Silakan coba beberapa saat lagi.',
+            ], 500);
+        }
+
+        $pending['otp_hash'] = Hash::make($otp);
+        $pending['expires_at'] = now()->addMinutes(10)->timestamp;
+        $pending['attempts'] = 0;
+        $pending['last_sent_at'] = now()->timestamp;
+        session(['google_otp_pending' => $pending]);
+
+        if (!app()->environment('production')) {
+            Log::info("Resent Google Login OTP for {$client->email}: {$otp}");
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Kode OTP baru 6 digit telah dikirim ulang ke email {$client->email} (berlaku 10 menit).",
+            'resend_wait' => 60,
+        ]);
+    }
+
+    /**
+     * Batalkan sesi verifikasi OTP Google agar pengguna bisa ganti akun atau login manual.
+     */
+    public function cancelOtp(Request $request)
+    {
+        session()->forget('google_otp_pending');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Verifikasi OTP Google dibatalkan.',
+        ]);
     }
 
     protected function redirectWithParam(string $url, string $key, string $value)

@@ -540,7 +540,7 @@ class CustomerAuthController extends Controller
                 $q->limit(5);
             }])->find($clientId);
 
-            if ($client) {
+            if ($client && $client->is_active) {
                 return response()->json([
                     'success' => true,
                     'authenticated' => true,
@@ -711,7 +711,7 @@ class CustomerAuthController extends Controller
         ));
 
         if ($clientId) {
-            $client = Client::where('id', $clientId)->first();
+            $client = Client::where('id', $clientId)->where('is_active', true)->first();
 
             // Jika sudah login di sesi & masih ada pending claim token -> langsung klaim sekarang!
             if ($client && $client->is_loyalty_member && $client->is_active && $claimToken !== '' && !$claimFeedback) {
@@ -734,6 +734,23 @@ class CustomerAuthController extends Controller
             }
         }
 
+        $pendingGoogleOtp = null;
+        $rawGoogleOtp = session('google_otp_pending');
+        if (!$client && is_array($rawGoogleOtp) && !empty($rawGoogleOtp['client_id'])) {
+            if ((int) ($rawGoogleOtp['expires_at'] ?? 0) >= now()->timestamp) {
+                $pendingGoogleOtp = [
+                    'email' => $rawGoogleOtp['email'] ?? '',
+                    'name' => $rawGoogleOtp['name'] ?? 'Pelanggan Google',
+                    'avatar' => $rawGoogleOtp['avatar'] ?? null,
+                    'expires_at' => (int) ($rawGoogleOtp['expires_at'] ?? 0),
+                    'return_to' => $rawGoogleOtp['return_to'] ?? '/customer/profile',
+                    'resend_wait' => max(0, 60 - (now()->timestamp - (int) ($rawGoogleOtp['last_sent_at'] ?? 0))),
+                ];
+            } else {
+                session()->forget('google_otp_pending');
+            }
+        }
+
         $pendingClaimPreview = (!$client && $claimToken !== '')
             ? OrderReceiptHelper::previewClaimToken($claimToken)
             : null;
@@ -747,6 +764,7 @@ class CustomerAuthController extends Controller
             'activePromos' => $activePromos,
             'claimFeedback' => $claimFeedback,
             'pendingClaim' => $pendingClaimPreview,
+            'pendingGoogleOtp' => $pendingGoogleOtp,
         ]);
     }
 
@@ -755,6 +773,15 @@ class CustomerAuthController extends Controller
      */
     public function getProfileData(Request $request)
     {
+        if (session()->has('google_otp_pending')) {
+            return response()->json([
+                'success' => false,
+                'requires_google_otp' => true,
+                'message' => 'Menunggu verifikasi kode OTP login Google.',
+                'authenticated' => false,
+            ], 401);
+        }
+
         $client = null;
         $clientId = session('customer_client_id');
 

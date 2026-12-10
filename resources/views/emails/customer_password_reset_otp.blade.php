@@ -1,125 +1,49 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kode OTP Reset Password Pelanggan Setia</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      background-color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      color: #1e293b;
-      line-height: 1.6;
-    }
-    .wrapper {
-      width: 100%;
-      background-color: #f8fafc;
-      padding: 30px 10px;
-    }
-    .container {
-      max-width: 560px;
-      margin: 0 auto;
-      background-color: #ffffff;
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.06);
-      border: 1px solid #e2e8f0;
-    }
-    .header {
-      background: linear-gradient(135deg, #881337 0%, #be123c 100%);
-      padding: 28px 25px;
-      text-align: center;
-      color: #ffffff;
-    }
-    .brand-title {
-      font-size: 22px;
-      font-weight: 800;
-      margin: 0;
-      color: #ffffff;
-    }
-    .brand-subtitle {
-      font-size: 12px;
-      color: #fecdd3;
-      margin: 4px 0 0 0;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-    .content {
-      padding: 30px 25px;
-    }
-    .otp-card {
-      background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
-      border: 2px dashed #fda4af;
-      border-radius: 12px;
-      padding: 22px 20px;
-      text-align: center;
-      margin: 22px 0;
-    }
-    .otp-code {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 38px;
-      font-weight: 800;
-      letter-spacing: 10px;
-      color: #881337;
-      margin: 10px 0;
-    }
-    .security-note {
-      background-color: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 14px 16px;
-      font-size: 13px;
-      color: #475569;
-      margin: 20px 0;
-    }
-    .footer {
-      background-color: #f8fafc;
-      padding: 20px 25px;
-      text-align: center;
-      font-size: 12px;
-      color: #64748b;
-      border-top: 1px solid #e2e8f0;
-    }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="container">
-      <div class="header">
-        <h1 class="brand-title">Naumil Store</h1>
-        <p class="brand-subtitle">Portal Pelanggan Setia</p>
-      </div>
+@extends('emails.layouts.naumil')
 
-      <div class="content">
-        <h2 style="font-size: 19px; font-weight: 700; color: #0f172a; margin-top: 0;">
-          Permintaan Reset Password Akun
-        </h2>
-        <p style="font-size: 14px; color: #475569;">
-          Halo <strong>{{ $client->name ?? 'Pelanggan Setia' }}</strong>,<br>
-          Kami menerima permintaan untuk mengatur ulang password akun Pelanggan Setia Anda (<strong>{{ $client->email }}</strong>). Masukkan kode OTP 6 digit di bawah ini pada halaman Portal Pelanggan Setia:
-        </p>
+@section('title', 'Kode OTP Reset Password - Naumil Store')
+@section('preheader', 'Kode OTP 6 digit untuk mengatur ulang password akun Pelanggan Setia Naumil Store Anda.')
+@section('header_subtitle', 'PORTAL PELANGGAN SETIA')
 
-        <div class="otp-card">
-          <small style="color: #881337; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px;">Kode OTP Reset Password</small>
-          <div class="otp-code">{{ $otp }}</div>
-          <small style="color: #be123c; font-size: 12px; font-weight: 600;">
-            Berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.
-          </small>
+@section('badge')
+  <span style="display: inline-block; padding: 5px 12px; border-radius: 999px; background-color: #fff1f2; border: 1px solid #fecdd3; color: #be123c; font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">
+    RESET PASSWORD AKUN
+  </span>
+@endsection
+
+@section('content')
+  <h2 style="margin: 0 0 10px 0; font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.3;">
+    Permintaan Reset Password Akun
+  </h2>
+
+  <p style="margin: 0 0 16px 0; font-size: 14px; color: #475569; line-height: 1.65;">
+    Halo <strong style="color: #0f172a;">{{ $client->name ?? 'Pelanggan Setia' }}</strong>,<br>
+    Kami menerima permintaan untuk mengatur ulang password akun Pelanggan Setia Anda (<strong style="color: #0f172a;">{{ $client->email }}</strong>). Masukkan kode OTP 6 digit di bawah ini pada halaman Portal Pelanggan Setia:
+  </p>
+
+  <!-- OTP Highlight Card -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 22px 0;">
+    <tr>
+      <td align="center" style="background-color: #fff1f2; background-image: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%); border: 2px dashed #fda4af; border-radius: 14px; padding: 22px 18px; text-align: center;">
+        <div style="font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #9f1239; margin-bottom: 8px;">
+          Kode OTP Reset Password
         </div>
-
-        <div class="security-note">
-          <strong>Tips Keamanan:</strong><br>
-          Tim Naumil Store tidak pernah meminta kode OTP atau password Anda. Jika Anda tidak merasa meminta reset password, silakan abaikan email ini &mdash; password akun Anda tetap aman dan tidak berubah.
+        <div class="otp-code-text" style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 800; letter-spacing: 10px; color: #881337; margin: 6px 0 10px 0; line-height: 1.1;">
+          {{ $otp }}
         </div>
-      </div>
+        <div style="font-size: 12px; font-weight: 600; color: #be123c;">
+          Berlaku selama 10 menit &bull; Jangan bagikan kode ini kepada siapa pun.
+        </div>
+      </td>
+    </tr>
+  </table>
 
-      <div class="footer">
-        &copy; {{ date('Y') }} Naumil Store. Seluruh hak cipta dilindungi.<br>
-        Email otomatis sistem &bull; Mohon tidak membalas email ini secara langsung.
-      </div>
-    </div>
-  </div>
-</body>
-</html>
+  <!-- Security Info Box -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 18px 0 0 0;">
+    <tr>
+      <td style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 10px; padding: 14px 16px; font-size: 13px; color: #78350f; line-height: 1.55;">
+        <strong style="color: #92400e;">Tips Keamanan:</strong><br>
+        Tim Naumil Store tidak pernah meminta kode OTP atau password Anda. Jika Anda tidak merasa meminta reset password, silakan abaikan email ini &mdash; password akun Anda tetap aman dan tidak berubah.
+      </td>
+    </tr>
+  </table>
+@endsection
